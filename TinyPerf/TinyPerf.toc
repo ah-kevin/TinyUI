@@ -1,0 +1,8 @@
+## Interface: 16001
+## Title: TinyPerf
+## Notes: FPS, Home and World latency, and local time. Shift-drag to move.
+## Version: 1.3.0
+## OptionalDeps: TinyUI
+## SavedVariables: TinyPerfDB
+TinyPerf.lua
+Settings.lua

@@ -1,0 +1,8 @@
+## Interface: 16001
+## Title: TinyUI
+## Title-zhCN: TinyUI 设置中心
+## Notes: A settings hub for TinyPerf and shortcuts to your WoW addons.
+## Notes-zhCN: 集中调整 TinyPerf，查看常用插件和简中补丁。
+## Version: 0.1.0
+Core.lua
+Overview.lua
