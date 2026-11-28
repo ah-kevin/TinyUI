@@ -1,6 +1,6 @@
 # TinyUI
 
-TinyUI 是《魔兽世界：无限》的游戏内设置中心。插件总览显示常用插件和简中补丁的版本、启用与加载状态，并提供各自的设置入口。
+TinyUI 是《魔兽世界：无限》的游戏内设置中心，内置简体中文频道快捷条。插件总览显示常用插件和简中补丁的版本、启用与加载状态，并提供各自的设置入口。
 
 配套的 TinyPerf 在界面上显示帧数、本地和世界延迟、本机时间。TinyUI 的「性能与时间」页可即时预览显示项、字号、背景不透明度和位置。
 
@@ -12,7 +12,7 @@ TinyUI 是《魔兽世界：无限》的游戏内设置中心。插件总览显�
 
 | 模块 | 游戏内入口 | 当前维护的实现 |
 | --- | --- | --- |
-| [TinyUI](TinyUI/) | `/tui`、`/tinyui`、小地图齿轮或插件收纳 | [设置中心与页面注册](TinyUI/Core.lua)、[插件总览](TinyUI/Overview.lua)、[小地图入口](TinyUI/Minimap.lua)、[EasyMarks 标记轮盘设置页](TinyUI/EasyMarks.lua) |
+| [TinyUI](TinyUI/) | `/tui`、`/tinyui`、小地图齿轮或插件收纳 | [设置中心与页面注册](TinyUI/Core.lua)、[频道快捷条](TinyUI/ChannelBar/Bar.lua)和[外观设置](TinyUI/ChannelBar/Settings.lua)、[插件总览](TinyUI/Overview.lua)、[小地图入口](TinyUI/Minimap.lua)、[EasyMarks 标记轮盘设置页](TinyUI/EasyMarks.lua) |
 | [TinyPerf](TinyPerf/) | `/tinyperf`，或 TinyUI 的「性能与时间」 | [帧数、延迟、本地时间与位置](TinyPerf/TinyPerf.lua)、[设置与预览](TinyPerf/Settings.lua)、[采样测试](TinyPerf/tests/Sampling_test.lua) |
 | [TinySkills](TinySkills/) | `/tinyskills` 或 `/tks` | [技能升阶、新技能上栏、保护与撤销](TinySkills/Actions.lua)、[命令与存档](TinySkills/Core.lua)、[行为测试](TinySkills/tests/Actions_test.lua) |
 
@@ -29,7 +29,7 @@ TinyUI 是《魔兽世界：无限》的游戏内设置中心。插件总览显�
 
 ## 安装
 
-支持《魔兽世界：无限》客户端接口版本 `16001`，当前设置中心版本为 TinyUI 0.2.3。
+支持《魔兽世界：无限》客户端接口版本 `16001`，当前设置中心版本为 TinyUI 0.3.0。
 
 1. 下载源码或克隆仓库，把 `TinyUI` 和需要的配套插件目录放到游戏的 `_forever_/Interface/AddOns` 下。中文补丁分别与各自的原插件目录并排安装。
 2. 首次加入新插件目录后完全退出并重新启动游戏，在角色选择界面的插件列表中启用 TinyUI、需要的原插件和相应补丁。
@@ -44,23 +44,26 @@ TinyUI 是《魔兽世界：无限》的游戏内设置中心。插件总览显�
 
 向下滚动「插件总览」可查看两个补丁各自的版本与加载状态。两个补丁都只在简体中文客户端翻译显示文字。轮盘缩放、双击间隔和启用状态通过 EasyMarks 自己的命令保存到 `EasyMarksForeverDB`，距离显示使用 `GoodRangeDB`。
 
+## 频道快捷条
+
+在 TinyUI 左侧选择「频道快捷条」，或输入 `/qch`。左键选发言频道，右键编辑当前按钮，解锁后可以拖动整条位置。锁定后按住 Alt 仍可拖动。
+
+- 在「频道按钮」中选择队伍、公会或已加入的世界频道，输入要显示的文字并按回车。别名随实际频道名称保存，频道号变化后仍向同一频道发言。每个按钮可独立隐藏，也可从设置页找回。
+- 在「文字和背景」中调整字号、字体、描边、文字颜色、背景颜色和不透明度。按钮会随中文文字宽度扩展。可调整整条缩放、按钮高度与间距，选择横排或竖排。
+- 勾选「切换时保留草稿」后，切到队伍、公会或已加入的频道会带上输入框里的文字。点击密语会打开收件人输入。关闭「启用频道快捷条」会隐藏整条并停止监听频道与队伍变化。
+
+内置模块基于 [QuickChannels v1.1.1](https://github.com/itsindolence/quickchannelswow)，随 TinyUI 保留[原作者和 MIT 许可](TinyUI/ChannelBar/LICENSE)。设置保存在 `TinyUIDB.chatChannels`，首次启用使用默认值。安装 TinyUI 后即可移除独立 QuickChannels。如果两个版本同时加载，设置页会提示停用独立版，避免出现两条快捷栏。
+
 ## 聊天插件入口
 
-在 `/tui` 的「插件总览」点「打开设置」。这三个插件都可独立启停，只有当前角色已启用并完成加载的插件才显示入口。重新打开总览时会更新列表，停用并重载后其余各行自动补上空位。
-
-| 插件 | 打开的设置 |
-| --- | --- |
-| Chattynator | 主聊天窗口的全局设置，对应 `/chatty`。 |
-| QuickChannels | 频道快捷条上可见按钮的原生右键菜单。全部按钮隐藏时，TinyUI 提供锁定、竖排和「显示全部频道按钮」，由 QuickChannels 保存。 |
-| ChatForever | 密语设置页，对应 `/cf options`。 |
-
-频道快捷条打开游戏的聊天输入框。普通密语默认还会出现在主聊天窗口；想只在独立密语窗口阅读时，可在 ChatForever 设置里勾选「密语只在插件中显示，不在普通聊天窗口显示」。
+在 `/tui` 的「插件总览」点「打开设置」。当前角色启用并加载 Chattynator 时，这里可打开主聊天框设置（`/chatty`）。启用并加载 ChatForever 时，可打开密语设置（`/cf options`）。内置频道快捷条直接打开游戏聊天输入框，可以配合 Chattynator 或游戏原生聊天窗口使用。
 
 ## 游戏内命令
 
 | 命令 | 功能 |
 | --- | --- |
 | `/tui` | 打开或关闭设置中心，`/tinyui` 仍可用 |
+| `/qch` | 打开内置频道快捷条设置；`/qch showall` 恢复隐藏的按钮 |
 | `/tinyperf` | 打开「性能与时间」。单独安装 TinyPerf 时打开独立设置 |
 | `/tinyperf reset` | 恢复 TinyPerf 默认设置 |
 | `/goodrange` 或 `/grange` | 打开 Good Range 设置窗口 |
@@ -71,7 +74,7 @@ TinyUI 是《魔兽世界：无限》的游戏内设置中心。插件总览显�
 
 ## 验证与审查
 
-在有 Lua 5.1 的开发环境中，从仓库根目录运行技能助手、性能信息条和设置总览的定向测试。
+在有 Lua 5.1 的开发环境中，从仓库根目录运行技能助手、性能信息条、设置总览和频道快捷条的定向测试。
 
 ```sh
 cd TinySkills
@@ -80,6 +83,7 @@ cd ../TinyPerf
 lua tests/Sampling_test.lua
 cd ../TinyUI
 lua tests/Overview_test.lua
+lua tests/ChannelBar_test.lua
 ```
 
 2026-11-28，用户在无限服客户端确认 GoodRange_zhCN 1.0.1 改善了操作设置时的卡顿。其余模块的复现条件和优化验证见[仓库代码审查与处理结果](docs/reviews/2026-11-28.md)。

@@ -41,16 +41,9 @@ TinyUI = {
     Close = function() closed = true end,
 }
 UISpecialFrames = {}
-QuickChannelsDB = {locked = false, vertical = false}
-local recover
-MenuUtil = {CreateContextMenu = function(_, builder)
-    builder(nil, {CreateTitle = function() end, CreateCheckbox = function() end,
-        CreateButton = function(_, _, fn) recover = fn end})
-end}
 SlashCmdList = {
     Chattynator = function(arg) opened = {"Chattynator", arg} end,
     CHATFOREVER = function(arg) opened = {"ChatForever", arg} end,
-    QUICKCHANNELS = function(arg) opened = {"QuickChannels", arg} end,
 }
 assert(loadfile("Overview.lua"))()
 local refresh = build(widget("Frame"))
@@ -64,12 +57,12 @@ local function click(title)
     error("Missing settings button for " .. title)
 end
 
-local names = {"Chattynator", "QuickChannels", "ChatForever"}
+local names = {"Chattynator", "ChatForever"}
 refresh()
 for _, name in ipairs(names) do assert(row(name) == nil) end
 local firstY = row("TipTac").points.TOPLEFT[4]
 local spacing = row("Grid2").points.TOPLEFT[4] - row("Platynator").points.TOPLEFT[4]
-for mask = 0, 7 do
+for mask = 0, 3 do
     local count = 0
     for i, name in ipairs(names) do
         installed[name], loaded[name] = true, true
@@ -83,14 +76,12 @@ end
 click("Chattynator"); assert(closed and opened[1] == "Chattynator" and opened[2] == "")
 click("ChatForever"); assert(opened[1] == "ChatForever" and opened[2] == "options")
 opened = nil
-click("QuickChannels"); assert(recover and not opened)
-recover(); assert(opened[1] == "QuickChannels" and opened[2] == "showall")
-opened = nil
 enabled.Chattynator = false
 click("Chattynator"); assert(not opened)
 installed.ChatForever, loaded.ChatForever = nil, nil
-loaded.QuickChannels = nil
+installed.QuickChannels, loaded.QuickChannels, enabled.QuickChannels = true, true, true
+assert(row("QuickChannels") == nil)
 refresh()
 for _, name in ipairs(names) do assert(not row(name).shown) end
 assert(row("TipTac").points.TOPLEFT[4] == firstY)
-print("PASS optional chat entries, settings routing, hidden toolbar recovery and compact layout")
+print("PASS optional chat entries, settings routing and compact layout")

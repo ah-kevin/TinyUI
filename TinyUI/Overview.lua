@@ -17,45 +17,12 @@ local function openChattynator(_, command)
     command("")
 end
 
-local function quickChannelsReady()
-    return type(QuickChannelsDB) == "table" and MenuUtil and type(MenuUtil.CreateContextMenu) == "function"
-end
-
-local function openQuickChannelsMenu(owner, command)
-    -- QuickChannels exposes settings on the right-click handler of its channel buttons.
-    if QuickChannelsBar and QuickChannelsBar:IsVisible() then
-        for _, channel in ipairs({ QuickChannelsBar:GetChildren() }) do
-            if channel:IsObjectType("Button") and channel:IsVisible() and type(channel.entry) == "table" then
-                local onClick = channel:GetScript("OnClick")
-                if type(onClick) == "function" then
-                    TinyUI.Close()
-                    onClick(channel, "RightButton")
-                    return
-                end
-            end
-        end
-    end
-
-    -- A user can hide every channel. Keep the overview button as the menu owner in this case.
-    local db = QuickChannelsDB
-    MenuUtil.CreateContextMenu(owner, function(_, menu)
-        menu:CreateTitle("QuickChannels")
-        menu:CreateCheckbox("锁定频道条", function() return db.locked end,
-            function() command(db.locked and "unlock" or "lock") end)
-        menu:CreateCheckbox("竖排", function() return db.vertical end,
-            function() command(db.vertical and "horizontal" or "vertical") end)
-        menu:CreateButton("显示全部频道按钮", function() command("showall") end)
-    end)
-end
-
 local addons = {
     { name = "ShadowedUnitFrames", title = "Shadowed Unit Frames", detail = "玩家、目标和宠物框体", command = "SHADOWEDUF" },
     { name = "Grid2", title = "Grid2", detail = "小队与团队框体", command = "ACECONSOLE_GRID2" },
     { name = "Platynator", title = "Platynator", detail = "姓名板", command = "Platynator" },
     { name = "Chattynator", title = "Chattynator", detail = "主聊天窗口、标签与外观", command = "Chattynator", activeOnly = true,
         openSettings = openChattynator },
-    { name = "QuickChannels", title = "QuickChannels", detail = "发言频道快捷条", command = "QUICKCHANNELS", activeOnly = true,
-        openSettings = openQuickChannelsMenu, ready = quickChannelsReady },
     { name = "ChatForever", title = "ChatForever", detail = "密语窗口与角色资料", command = "CHATFOREVER", argument = "options", activeOnly = true },
     { name = "TipTac", title = "TipTac", detail = "鼠标提示", command = "TIPTAC" },
     { name = "ExperienceForever", title = "Experience Forever", detail = "经验条与升级统计", command = "ACECONSOLE_EF" },
@@ -108,7 +75,6 @@ local function usable(spec, loaded, character)
 end
 
 local function settingsCommand(spec)
-    if spec.ready and not spec.ready() then return end
     local command = spec.command and SlashCmdList[spec.command]
     if type(command) == "function" then return command end
 end

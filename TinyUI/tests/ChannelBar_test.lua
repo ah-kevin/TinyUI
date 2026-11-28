@@ -1,0 +1,204 @@
+-- Run from TinyUI with Lua 5.1. Exercise the actual event handlers and settings controls.
+local widgets, timers, pages = {}, {}, {}
+local methods = {}
+local function widget(kind, name, parent)
+    local item = setmetatable({kind=kind, name=name, parent=parent, children={}, shown=true, enabled=true,
+        scripts={}, events={}, hooks={}, alpha=1, point={}, attributes={}}, {__index=methods})
+    widgets[#widgets + 1] = item
+    if parent then parent.children[#parent.children + 1] = item end
+    if name then _G[name] = item end
+    return item
+end
+CreateFrame = widget
+function methods:CreateTexture() return widget("Texture", nil, self) end
+function methods:CreateFontString() return widget("FontString", nil, self) end
+function methods:SetText(text) self.text = text; if self.scripts.OnTextChanged then self.scripts.OnTextChanged(self, false) end end
+function methods:GetText() return self.text end
+function methods:SetFont(font, size, style) self.font, self.fontSize, self.style = font, size, style end
+function methods:GetStringWidth() local _, n = (self.text or ""):gsub("[^\128-\191]", ""); return n * (self.fontSize or 12) end
+function methods:SetSize(w,h) self.w, self.h = w,h end
+function methods:SetHeight(v) self.h = v end
+function methods:GetWidth() return self.w end
+function methods:GetHeight() return self.h end
+function methods:SetWidth(v) self.w = v end
+function methods:SetPoint(...) self.point = {...} end
+function methods:GetPoint() return unpack(self.point) end
+function methods:ClearAllPoints() self.point = {} end
+function methods:SetScale(v) self.scale = v end
+function methods:SetAlpha(v) self.alpha = v end
+function methods:GetAlpha() return self.alpha end
+function methods:SetColorTexture(...) self.color = {...} end
+function methods:SetTextColor(...) self.color = {...} end
+function methods:SetEnabled(v) self.enabled = v end
+function methods:SetShown(v) self.shown = v end
+function methods:Show() self.shown = true end
+function methods:Hide() self.shown = false end
+function methods:IsShown() return self.shown end
+function methods:IsVisible() return self.shown and (not self.parent or self.parent:IsVisible()) end
+function methods:IsMouseOver() return self.hover end
+function methods:SetScript(k,fn) self.scripts[k] = fn end
+function methods:RegisterEvent(k) self.events[k] = true end
+function methods:UnregisterEvent(k) self.events[k] = nil end
+function methods:HookScript(k, fn) self.hooks[k] = fn end
+function methods:GetAttribute(k) return self.attributes[k] end
+function methods:SetChecked(v) self.checked = v end
+function methods:GetChecked() return self.checked end
+function methods:SetValue(v) self.value = v; if self.scripts.OnValueChanged then self.scripts.OnValueChanged(self, v) end end
+function methods:GetValue() return self.value end
+function methods:StartMoving() self.moving = true end
+function methods:StopMovingOrSizing() self.moving = false end
+for _, method in ipairs({"SetMovable","SetClampedToScreen","SetFrameStrata","EnableMouse","SetAllPoints",
+    "RegisterForDrag","RegisterForClicks","SetShadowOffset","SetShadowColor","SetUserPlaced","SetHitRectInsets",
+    "SetMinMaxValues","SetValueStep","SetObeyStepOnDrag","SetAutoFocus","SetMaxLetters","SetCursorPosition",
+    "ClearFocus","SetOwner","AddLine"}) do methods[method] = function() end end
+
+function wipe(t) for k in pairs(t) do t[k]=nil end; return t end
+function CopyTable(t) local r = {}; for k,v in pairs(t) do r[k]=type(v)=="table" and CopyTable(v) or v end; return r end
+local activeBox, group, legacy, opened, page, picker
+local worldID, canWorld, channelReads = 3, true, 0
+function GetChannelList()
+    channelReads = channelReads + 1
+    if canWorld then return 1,"综合",false,worldID,"世界",false end
+    return 1,"综合",false
+end
+function GetChannelName(name) if name=="世界" then return canWorld and worldID or 0 end; return 1 end
+LE_PARTY_CATEGORY_HOME, LE_PARTY_CATEGORY_INSTANCE = 1, 2
+function IsInGroup(kind) return kind == 1 and group end
+function IsInGuild() return false end
+function IsInRaid() return false end
+function IsAltKeyDown() return false end
+C_GuildInfo = {}
+C_AddOns = {IsAddOnLoaded=function() return legacy,legacy end}
+C_Timer = {After=function(_,fn) timers[#timers+1]=fn end}
+ChatFrameUtil = {GetActiveWindow=function() return activeBox end, OpenChat=function(text, frame) opened={text,frame} end}
+ChatTypeInfo = {PARTY={r=0.4,g=0.5,b=1}}
+STANDARD_TEXT_FONT = "game-font"
+ChatFontNormal = {GetFont=function() return "chat-font",14 end}
+SlashCmdList = {}
+ColorPickerFrame = {SetupColorPickerAndShow=function(_,info) picker=info end, GetColorRGB=function() return 0.2,0.4,0.6 end}
+local menuItems
+local function menu()
+    local m={}
+    function m:CreateTitle() end
+    function m:CreateButton(text, callback) menuItems[text]=callback; return menu() end
+    function m:CreateCheckbox(text,_,callback) menuItems[text]=callback end
+    function m:CreateRadio(text,_,callback) menuItems[text]=callback end
+    return m
+end
+MenuUtil = {CreateContextMenu=function(owner, builder) menuItems={}; builder(owner,menu()) end}
+
+local ns={}
+local function fire(event, ...)
+    for _, w in ipairs(widgets) do if w.events[event] then w.scripts.OnEvent(w,event,...) end end
+end
+local function flush() while #timers>0 do table.remove(timers,1)() end end
+local function boot()
+    widgets, pages, page, ns, timers = {}, {}, nil, {}, {}
+    UIParent = widget("Frame")
+    UIParent:SetSize(1800,900)
+    DEFAULT_CHAT_FRAME = widget("Frame","ChatFrame1",UIParent)
+    DEFAULT_CHAT_FRAME.editBox = widget("EditBox","ChatFrame1EditBox",DEFAULT_CHAT_FRAME)
+    GameTooltip = widget("Tooltip")
+    NUM_CHAT_WINDOWS=1
+    TinyUI={RegisterPage=function(id,_,build) pages[id]=build end, OpenPage=function(id)
+        assert(id=="channels")
+        if not page then page=widget("Frame",nil,UIParent); page.refresh=pages[id](page) end
+        page:Show(); page.refresh(); return true
+    end}
+    assert(loadfile("ChannelBar/Bar.lua"))("TinyUI",ns)
+    assert(loadfile("ChannelBar/Settings.lua"))("TinyUI",ns)
+    fire("ADDON_LOADED","TinyUI")
+    fire("PLAYER_LOGIN")
+end
+local function findButton(key)
+    for _,b in ipairs(TinyUIChannelBar.children) do if b.entry and b.entry.id==key then return b end end
+end
+local function control(title)
+    for _,w in ipairs(widgets) do
+        if w.kind=="Button" and w.text==title then return w end
+        if w.kind=="FontString" and w.text==title and w.parent.kind=="CheckButton" then return w.parent end
+    end
+    error("missing control "..title)
+end
+local function click(w,mouse)
+    assert(w.enabled,"disabled control")
+    w.scripts.OnClick(w, mouse or "LeftButton")
+end
+local function check(title,v) local w=control(title); w:SetChecked(v); click(w) end
+local function editBox() for _,w in ipairs(page.children) do if w.kind=="EditBox" then return w end end end
+local function typeText(w,text) w.text=text; w.scripts.OnTextChanged(w,true) end
+local function sliderAt(x,y) for _,w in ipairs(page.children) do if w.kind=="Slider" and w.point[2]==x and w.point[3]==y then return w end end end
+
+TinyUIDB={minimapAngle=123, channelBar={size=39}}
+QuickChannelsDB={size=39,hidden={PARTY=true}}
+group=true
+boot()
+local db=TinyUIDB.chatChannels
+assert(db.size==26 and not db.hidden.PARTY and QuickChannelsDB.size==39 and TinyUIDB.minimapAngle==123)
+assert(TinyUIChannelBar.shown and SLASH_TINYUICHANNELS1=="/qch")
+local party,world=findButton("PARTY"),findButton("CH:世界")
+assert(party.text.text=="队" and world.text.text=="3" and not findButton("RAID"))
+
+activeBox=ChatFrame1EditBox; activeBox:SetText("找一位治疗")
+click(party); assert(opened[1]=="/p 找一位治疗" and opened[2]==DEFAULT_CHAT_FRAME)
+click(findButton("WHISPER")); assert(opened[1]=="/w ")
+click(findButton("REPLY")); assert(opened[1]=="/r 找一位治疗")
+worldID=7; click(world); assert(opened[1]=="/7 找一位治疗")
+canWorld=false; opened=nil; click(world); assert(not opened); canWorld=true
+local reads=channelReads
+for i=1,20 do fire("GROUP_ROSTER_UPDATE"); fire("CHANNEL_UI_UPDATE") end
+assert(#timers==1); flush(); assert(channelReads==reads+1)
+assert(findButton("CH:世界").text.text=="7")
+
+click(findButton("CH:世界"),"RightButton"); menuItems["编辑按钮文字和外观"]()
+assert(page and control("7. 世界") and editBox().text=="7")
+typeText(editBox(),"世界招募"); fire("CHANNEL_UI_UPDATE"); flush(); assert(editBox().text=="世界招募")
+editBox().scripts.OnEnterPressed(editBox())
+world=findButton("CH:世界"); assert(world.text.text=="世界招募" and world.w>=world.text:GetStringWidth()+8)
+worldID=4; fire("CHANNEL_UI_UPDATE"); flush(); click(findButton("CH:世界")); assert(opened[1]=="/4 找一位治疗")
+check("显示这个按钮",false); assert(not findButton("CH:世界"))
+check("显示这个按钮",true); assert(findButton("CH:世界"))
+click(control("恢复默认文字")); assert(findButton("CH:世界").text.text=="4")
+check("编号频道默认显示名称",true); assert(findButton("CH:世界").text.text=="世界")
+typeText(editBox(),"世界"); click(control("保存文字"))
+click(control("4. 世界")); menuItems["队伍"](); typeText(editBox(),"队伍"); click(control("保存文字"))
+assert(party.text.text=="队伍")
+click(control("随按钮高度")); menuItems["18 像素"](); assert(party.text.fontSize==18 and party.w>=44)
+check("使用游戏聊天字体",true); check("文字描边",true); assert(party.text.font=="chat-font" and party.text.style=="OUTLINE")
+check("文字跟随频道色",false); click(control("文字颜色")); picker.swatchFunc()
+assert(party.text.color[1]==0.2 and party.text.color[3]==0.6); picker.cancelFunc(); assert(db.textColor[1]==1)
+click(control("背景颜色")); picker.swatchFunc(); assert(TinyUIChannelBar.background.color[2]==0.4)
+sliderAt(324,-232):SetValue(37); assert(TinyUIChannelBar.background.color[4]==0.37)
+check("显示整条背景",false); assert(not TinyUIChannelBar.background.shown)
+UIParent:SetSize(150,900); fire("DISPLAY_SIZE_CHANGED"); flush()
+assert(TinyUIChannelBar.w<=150 and TinyUIChannelBar.h>40)
+UIParent:SetSize(1800,900); fire("DISPLAY_SIZE_CHANGED"); flush()
+check("竖排",true); assert(party.point[2]==4)
+check("切换时保留草稿",false); click(party); assert(opened[1]=="/p ")
+group=false; fire("GROUP_ROSTER_UPDATE"); flush(); party=findButton("PARTY"); assert(party.alpha==0.35)
+opened=nil; click(party); assert(not opened)
+check("仅显示可用频道",false); assert(findButton("RAID"))
+
+activeBox=nil; check("鼠标移开时淡出",true)
+assert(TinyUIChannelBar.scripts.OnUpdate)
+for i=1,60 do local fn=TinyUIChannelBar.scripts.OnUpdate; if fn then fn(TinyUIChannelBar,1/60) end end
+assert(TinyUIChannelBar.alpha==0.2 and not TinyUIChannelBar.scripts.OnUpdate)
+TinyUIChannelBar.hover=true; TinyUIChannelBar.scripts.OnEnter(TinyUIChannelBar)
+for i=1,60 do local fn=TinyUIChannelBar.scripts.OnUpdate; if fn then fn(TinyUIChannelBar,1/60) end end
+assert(TinyUIChannelBar.alpha==1 and not TinyUIChannelBar.scripts.OnUpdate)
+check("启用频道快捷条",false); assert(not TinyUIChannelBar.shown)
+reads=channelReads; fire("CHANNEL_UI_UPDATE"); assert(#timers==0 and channelReads==reads)
+check("启用频道快捷条",true); assert(TinyUIChannelBar.shown)
+for _,e in ipairs(ns.ChannelBar.GetEntries()) do db.hidden[e.id]=e.name end
+ns.ChannelBar.Apply(); assert(not TinyUIChannelBar.shown)
+SlashCmdList.TINYUICHANNELS(""); click(control("显示全部按钮")); assert(TinyUIChannelBar.shown)
+TinyUIChannelBar.scripts.OnDragStart(); TinyUIChannelBar:SetPoint("CENTER",UIParent,"CENTER",51,67)
+TinyUIChannelBar.scripts.OnDragStop(); assert(db.point[4]==51 and db.point[5]==67)
+db.scale=1.2
+boot()
+assert(TinyUIDB.chatChannels.labels.PARTY=="队伍" and findButton("CH:世界").text.text=="世界")
+assert(TinyUIChannelBar.scale==1.2 and TinyUIChannelBar.point[4]==51)
+SlashCmdList.TINYUICHANNELS("reset"); assert(TinyUIDB.chatChannels.size==26 and TinyUIChannelBar.scale==1)
+legacy=true; QuickChannelsBar={}; SlashCmdList.TINYUICHANNELS=nil; boot()
+assert(not TinyUIChannelBar.shown and not SlashCmdList.TINYUICHANNELS and pages.channels)
+print("PASS channel routing, drafts, renumbering, Chinese aliases, settings, visibility, idle fade, persistence and coexistence")
