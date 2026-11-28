@@ -27,6 +27,11 @@ function methods:ClearAllPoints() self.point = {} end
 function methods:SetScale(v) self.scale = v end
 function methods:SetAlpha(v) self.alpha = v end
 function methods:GetAlpha() return self.alpha end
+function methods:GetFrameLevel() return self.level or (self.parent and self.parent:GetFrameLevel() + 1) or 0 end
+function methods:SetFrameLevel(v) self.level=v end
+function methods:SetTexture(file) self.texture=file end
+function methods:SetTexCoord(...) self.uv={...} end
+function methods:SetVertexColor(...) self.tint={...} end
 function methods:SetColorTexture(...) self.color = {...} end
 function methods:SetTextColor(...) self.color = {...} end
 function methods:SetEnabled(v) self.enabled = v end
@@ -54,7 +59,7 @@ for _, method in ipairs({"SetMovable","SetClampedToScreen","SetFrameStrata","Ena
 
 function wipe(t) for k in pairs(t) do t[k]=nil end; return t end
 function CopyTable(t) local r = {}; for k,v in pairs(t) do r[k]=type(v)=="table" and CopyTable(v) or v end; return r end
-local activeBox, group, legacy, opened, page, picker
+local activeBox, group, guild, legacy, opened, page, picker
 local worldID, canWorld, channelReads = 3, true, 0
 function GetChannelList()
     channelReads = channelReads + 1
@@ -64,10 +69,10 @@ end
 function GetChannelName(name) if name=="世界" then return canWorld and worldID or 0 end; return 1 end
 LE_PARTY_CATEGORY_HOME, LE_PARTY_CATEGORY_INSTANCE = 1, 2
 function IsInGroup(kind) return kind == 1 and group end
-function IsInGuild() return false end
+function IsInGuild() return guild or false end
 function IsInRaid() return false end
 function IsAltKeyDown() return false end
-C_GuildInfo = {}
+C_GuildInfo = {IsGuildOfficer=function() return false end}
 C_AddOns = {IsAddOnLoaded=function() return legacy,legacy end}
 C_Timer = {After=function(_,fn) timers[#timers+1]=fn end}
 ChatFrameUtil = {GetActiveWindow=function() return activeBox end, OpenChat=function(text, frame) opened={text,frame} end}
@@ -76,16 +81,22 @@ STANDARD_TEXT_FONT = "game-font"
 ChatFontNormal = {GetFont=function() return "chat-font",14 end}
 SlashCmdList = {}
 ColorPickerFrame = {SetupColorPickerAndShow=function(_,info) picker=info end, GetColorRGB=function() return 0.2,0.4,0.6 end}
-local menuItems
+local menuItems, shownMenu
 local function menu()
-    local m={}
+    local m={submenus={},radios={}}
     function m:CreateTitle() end
-    function m:CreateButton(text, callback) menuItems[text]=callback; return menu() end
+    function m:CreateButton(text, callback)
+        menuItems[text]=callback; self.submenus[text]=menu(); return self.submenus[text]
+    end
     function m:CreateCheckbox(text,_,callback) menuItems[text]=callback end
-    function m:CreateRadio(text,_,callback) menuItems[text]=callback end
+    function m:CreateRadio(text,checked,callback)
+        self.radios[text]=checked; menuItems[text]=callback
+    end
     return m
 end
-MenuUtil = {CreateContextMenu=function(owner, builder) menuItems={}; builder(owner,menu()) end}
+MenuUtil = {CreateContextMenu=function(owner, builder)
+    menuItems={}; shownMenu=menu(); builder(owner,shownMenu)
+end}
 
 local ns={}
 local function fire(event, ...)
@@ -105,6 +116,7 @@ local function boot()
         if not page then page=widget("Frame",nil,UIParent); page.refresh=pages[id](page) end
         page:Show(); page.refresh(); return true
     end}
+    assert(loadfile("ChannelBar/Themes.lua"))("TinyUI",ns)
     assert(loadfile("ChannelBar/Bar.lua"))("TinyUI",ns)
     assert(loadfile("ChannelBar/Settings.lua"))("TinyUI",ns)
     fire("ADDON_LOADED","TinyUI")
@@ -210,3 +222,122 @@ SlashCmdList.TINYUICHANNELS("reset"); assert(TinyUIDB.chatChannels.size==26 and 
 legacy=true; QuickChannelsBar={}; SlashCmdList.TINYUICHANNELS=nil; boot()
 assert(not TinyUIChannelBar.shown and not SlashCmdList.TINYUICHANNELS and pages.channels)
 print("PASS channel routing, drafts, renumbering, Chinese aliases, settings, visibility, idle fade, persistence and coexistence")
+
+-- Upgrade from the previous release. Selecting a theme must not reset any other setting.
+legacy, QuickChannelsBar, group, guild, activeBox = false, nil, true, true, nil
+TinyUIDB={minimapAngle=125,chatChannels={size=26,scale=1,spacing=3,fontSize=14,locked=true,background=false,
+    point={"BOTTOMLEFT","UIParent","BOTTOMLEFT",35,250},labels={PARTY="队伍",GUILD="公会",["CH:世界"]="世界"},
+    hidden={EMOTE="表情"},textColor={0.85,0.7,0.25}}}
+boot()
+local bar=TinyUIChannelBar
+db=TinyUIDB.chatChannels
+party,world=findButton("PARTY"),findButton("CH:世界")
+local yell,whisper,reply=findButton("YELL"),findButton("WHISPER"),findButton("REPLY")
+assert(db.theme=="classic" and not bar.themeSegments and not party.channelArt)
+assert(party.base.shown and party.fill.shown and party.accent.shown)
+local function settingsTheme(title)
+    SlashCmdList.TINYUICHANNELS("")
+    click(control(ns.ChannelBarThemes.names[db.theme]))
+    assert(shownMenu.radios[ns.ChannelBarThemes.names[db.theme]]())
+    menuItems[title]()
+    assert(control(title))
+end
+local function menuTheme(title)
+    click(party,"RightButton")
+    local radio=assert(shownMenu.submenus["主题"]).radios
+    for _,id in ipairs(ns.ChannelBarThemes.order) do assert(radio[ns.ChannelBarThemes.names[id]]() == (db.theme==id)) end
+    menuItems[title]()
+end
+local function active(kind,n)
+    activeBox=ChatFrame1EditBox
+    activeBox.attributes={chatType=kind,channelTarget=n}
+    activeBox.hooks.OnAttributeChanged(activeBox,"chatType")
+end
+local function segments()
+    local count=0
+    for _,segment in ipairs(bar.themeSegments or {}) do if segment.shown then count=count+1 end end
+    return count
+end
+local function checkSettings()
+    assert(db.labels.PARTY=="队伍" and db.labels["CH:世界"]=="世界" and db.hidden.EMOTE=="表情")
+    assert(db.locked and not db.background and db.fontSize==14 and db.spacing==3 and db.textColor[2]==0.7)
+    assert(db.point[4]==35 and db.point[5]==250 and TinyUIDB.minimapAngle==125)
+end
+local baseX=party.point[2]
+active("PARTY")
+settingsTheme("细线文字")
+assert(db.theme=="line" and party.accent.shown and not yell.accent.shown and not world.accent.shown)
+assert(not party.base.shown and party.accent.w<party.w and party.point[2]==baseX and not bar.themeSegments)
+active("CHANNEL",worldID); assert(world.accent.shown and not party.accent.shown)
+world.scripts.OnEnter(world); world.scripts.OnLeave(world); assert(world.accent.shown)
+checkSettings()
+
+menuTheme("分组按钮")
+assert(db.theme=="groups" and segments()==4 and not world.accent.shown)
+assert(world.channelArt.shown and world.channelArt.cell==1 and not party.channelArt)
+assert(party.point[2]-yell.point[2]-yell.w==db.spacing+5)
+assert(reply.point[2]-whisper.point[2]-whisper.w==db.spacing)
+local cluster=bar.themeSegments[2]
+assert(cluster.channelArt.shown and cluster.channelArt.cell==0 and cluster.startX==party.point[2])
+assert(cluster.spanWidth==party.w+db.spacing+findButton("GUILD").w and cluster.spanHeight==party.h)
+assert(cluster:GetFrameLevel()<party:GetFrameLevel())
+active("PARTY"); assert(party.channelArt.shown and not world.channelArt.shown)
+world.scripts.OnEnter(world); assert(world.channelArt.shown and world.channelArt.alpha<1)
+world.scripts.OnLeave(world); assert(not world.channelArt.shown)
+local noGroupTint=bar.sizeCalls
+menuTheme("分组按钮"); assert(bar.sizeCalls==noGroupTint)
+checkSettings()
+
+settingsTheme("金边页签")
+assert(db.theme=="gold" and segments()==1 and bar.themeSegments[1].rail.shown)
+assert(not cluster.shown and not bar.themeSegments[1].channelArt.shown)
+assert(party.channelArt.cell==4 and world.channelArt.cell==2 and party.point[2]==baseX)
+world.scripts.OnEnter(world); assert(world.channelArt.cell==3)
+world.scripts.OnLeave(world); assert(world.channelArt.cell==2)
+activeBox:SetText("等一个治疗"); click(world); assert(opened[1]=="/"..worldID.." 等一个治疗")
+check("文字跟随频道色",false); assert(party.text.color[1]==0.85 and party.channelArt.cell==4)
+checkSettings()
+local totalWidgets=#widgets
+for i=1,4 do
+    for _,id in ipairs(ns.ChannelBarThemes.order) do
+        menuTheme(ns.ChannelBarThemes.names[id])
+        local n=bar.sizeCalls
+        fire("GROUP_ROSTER_UPDATE"); fire("CHANNEL_UI_UPDATE"); flush()
+        assert(bar.sizeCalls==n and not bar.scripts.OnUpdate)
+    end
+end
+assert(#widgets==totalWidgets)
+menuTheme("分组按钮")
+UIParent:SetSize(56,600); fire("DISPLAY_SIZE_CHANGED"); flush()
+assert(segments()>4 and bar.w<=56)
+for _,s in ipairs(bar.themeSegments) do
+    if s.shown then assert(s.startX>=4 and s.startX+s.w<=bar.w and s.startY+s.h<=bar.h) end
+end
+UIParent:SetSize(1800,900); fire("DISPLAY_SIZE_CHANGED"); flush()
+check("竖排",true)
+assert(cluster.shown and cluster.spanWidth==math.max(party.w,findButton("GUILD").w))
+assert(cluster.spanHeight==party.h+db.spacing+findButton("GUILD").h)
+UIParent:SetSize(600,55); fire("DISPLAY_SIZE_CHANGED"); flush()
+assert(segments()>4 and bar.h<=55)
+for _,s in ipairs(bar.themeSegments) do
+    if s.shown then assert(s.startX>=4 and s.startX+s.w<=bar.w and s.startY+s.h<=bar.h) end
+end
+menuTheme("金边页签"); assert(segments()>1)
+for _,s in ipairs(bar.themeSegments) do if s.shown then assert(s.rail.w==1 and s.rail.h==s.h) end end
+activeBox=nil; boot()
+bar=TinyUIChannelBar; db=TinyUIDB.chatChannels; party=findButton("PARTY")
+assert(db.theme=="gold" and db.vertical and not db.channelColors);checkSettings()
+settingsTheme("经典彩线")
+assert(segments()==0 and party.base.shown and party.fill.shown and party.accent.shown and not party.channelArt.shown)
+assert(party.accent.point[1]=="BOTTOMRIGHT")
+typeText(editBox(),"暂存的别名")
+settingsTheme("分组按钮"); assert(editBox().dirty and editBox().text=="暂存的别名")
+check("启用频道快捷条",false); settingsTheme("金边页签")
+assert(not bar.shown and db.theme=="gold" and not bar.scripts.OnUpdate)
+check("启用频道快捷条",true); assert(bar.shown and party.channelArt.cell==2)
+for _,entry in ipairs(ns.ChannelBar.GetEntries()) do db.hidden[entry.id]=entry.name end
+ns.ChannelBar.Apply(); assert(not bar.shown and segments()==0)
+settingsTheme("细线文字"); click(control("显示全部按钮")); assert(bar.shown and segments()==0)
+db.theme="removed"; activeBox=nil; boot()
+assert(TinyUIDB.chatChannels.theme=="classic" and findButton("PARTY").text.text=="队伍")
+print("PASS four themes through both menus, old and unknown themes, preserved settings, active/hover colors, wrapping, texture reuse and idle events")

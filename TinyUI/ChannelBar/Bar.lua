@@ -1,10 +1,11 @@
 -- Adapted from QuickChannels v1.1.1 (MIT). See LICENSE in this directory.
 local addonName, ns = ...
+local themes = ns.ChannelBarThemes
 local channels = {}
 ns.ChannelBar = channels
 
 local defaults = {
-    enabled = true, locked = false, vertical = false, onlyAvailable = true, keepText = true,
+    theme = "classic", enabled = true, locked = false, vertical = false, onlyAvailable = true, keepText = true,
     fade = false, background = true, channelColors = true, channelNames = false,
     chatFont = false, outline = false, size = 26, scale = 1, spacing = 3,
     fontSize = 0, backgroundOpacity = 72, backgroundColor = {0.05, 0.055, 0.07},
@@ -24,6 +25,8 @@ local function loadSettings(saved)
         local value = saved[key]
         if type(default) == "boolean" then
             if type(value) ~= "boolean" then value = default end
+        elseif key == "theme" then
+            if type(value) ~= "string" or not themes.names[value] then value = default end
         elseif ranges[key] then
             value = tonumber(value) or default
             value = math.min(ranges[key][2], math.max(ranges[key][1], value))
@@ -69,17 +72,17 @@ end
 local function canWarn() return IsInRaid() and (UnitIsGroupLeader("player") or UnitIsGroupAssistant("player")) end
 
 local fixed = {
-    {key="SAY", name="说话", short="说", command="/s "},
-    {key="YELL", name="喊话", short="喊", command="/y "},
-    {key="EMOTE", name="表情", short="表", command="/e "},
-    {key="PARTY", name="队伍", short="队", command="/p ", available=isParty, always=true},
-    {key="INSTANCE_CHAT", id="INSTANCE", name="副本", short="副", command="/i ", available=isInstance},
-    {key="RAID", name="团队", short="团", command="/ra ", available=IsInRaid},
-    {key="RAID_WARNING", name="团队警报", short="警", command="/rw ", available=canWarn},
-    {key="GUILD", name="公会", short="会", command="/g ", available=IsInGuild},
-    {key="OFFICER", name="公会官员", short="官", command="/o ", available=isOfficer},
-    {key="WHISPER", name="密语", short="密", command="/w "},
-    {key="REPLY", name="回复密语", short="回", command="/r ", color="WHISPER"},
+    {key="SAY", family="local", name="说话", short="说", command="/s "},
+    {key="YELL", family="local", name="喊话", short="喊", command="/y "},
+    {key="EMOTE", family="local", name="表情", short="表", command="/e "},
+    {key="PARTY", family="group", name="队伍", short="队", command="/p ", available=isParty, always=true},
+    {key="INSTANCE_CHAT", family="group", id="INSTANCE", name="副本", short="副", command="/i ", available=isInstance},
+    {key="RAID", family="group", name="团队", short="团", command="/ra ", available=IsInRaid},
+    {key="RAID_WARNING", family="group", name="团队警报", short="警", command="/rw ", available=canWarn},
+    {key="GUILD", family="group", name="公会", short="会", command="/g ", available=IsInGuild},
+    {key="OFFICER", family="group", name="公会官员", short="官", command="/o ", available=isOfficer},
+    {key="WHISPER", family="private", name="密语", short="密", command="/w "},
+    {key="REPLY", family="private", name="回复密语", short="回", command="/r ", color="WHISPER"},
 }
 
 local db
@@ -124,7 +127,7 @@ local function updateJoined(...)
             local previous = entries[index]
             local usable = stride == 2 or not disabled
             if not previous or previous.number ~= number or previous.name ~= name or previous.usable ~= usable then
-                entries[index] = {id="CH:" .. name, key="CHANNEL", name=name, number=number,
+                entries[index] = {id="CH:" .. name, key="CHANNEL", family="numbered", name=name, number=number,
                     short=tostring(number), color="CHANNEL" .. number, usable=usable}
                 changed = true
             end
@@ -195,18 +198,17 @@ local function paint(button)
     local entry = button.entry
     local r, g, b = getColor(entry)
     local active = entry.key == activeType and (not entry.number or entry.number == activeChannel)
-    button.base:SetColorTexture(1, 1, 1, button.hover and 0.10 or 0.045)
-    button.fill:SetColorTexture(r, g, b, active and 0.30 or (button.hover and 0.14 or 0))
-    button.accent:SetColorTexture(r, g, b, active and 1 or 0.8)
-    button.accent:SetHeight(active and 3 or 2)
+    themes.PaintButton(button, active, r, g, b)
     if not db.channelColors then
         button.text:SetTextColor(unpack(db.textColor))
+    elseif active and db.theme == "gold" then
+        button.text:SetTextColor(1, 0.93, 0.75)
     elseif active or button.hover then
         button.text:SetTextColor(1, 1, 1)
     else
         button.text:SetTextColor(r, g, b)
     end
-    button:SetAlpha(entry.usable and 1 or 0.35)
+    button:SetAlpha(entry.usable and 1 or (db.theme == "classic" and 0.35 or 0.43))
 end
 
 local function paintVisible()
@@ -273,10 +275,23 @@ bar:SetScript("OnDragStop", dragStop)
 bar:SetScript("OnEnter", refreshFade)
 bar:SetScript("OnLeave", refreshFade)
 
+function channels.AddThemeChoices(menu)
+    for _, theme in ipairs(themes.order) do
+        local choice = theme
+        menu:CreateRadio(themes.names[choice], function() return db.theme == choice end, function()
+            if db.theme ~= choice then
+                db.theme = choice
+                channels.Apply()
+            end
+        end)
+    end
+end
+
 local function contextMenu(owner)
     local entry = owner.entry
     MenuUtil.CreateContextMenu(owner, function(_, menu)
         menu:CreateTitle(entry.name)
+        channels.AddThemeChoices(menu:CreateButton("主题"))
         menu:CreateButton("编辑按钮文字和外观", function()
             channels.selected = entry.id
             TinyUI.OpenPage("channels")
@@ -322,8 +337,6 @@ local function buttonAt(index)
     button.fill = button:CreateTexture(nil, "BORDER")
     button.fill:SetAllPoints()
     button.accent = button:CreateTexture(nil, "ARTWORK")
-    button.accent:SetPoint("BOTTOMLEFT")
-    button.accent:SetPoint("BOTTOMRIGHT")
     button.text = button:CreateFontString(nil, "OVERLAY")
     button.text:SetPoint("CENTER", 0, 1)
     button.text:SetShadowOffset(1, -1)
@@ -357,6 +370,10 @@ end
 
 local function layout()
     local count, offset, cross, thickness, longest = 0, PAD, PAD, 0, 1
+    local grouped = db.theme == "groups"
+    local hasSegments = grouped or db.theme == "gold"
+    local previousFamily, segment
+    local segmentCount = 0
     local screenSpan = (db.vertical and UIParent:GetHeight() or UIParent:GetWidth()) / db.scale
     local font = (db.chatFont and ChatFontNormal and ChatFontNormal:GetFont()) or STANDARD_TEXT_FONT
     local fontSize = db.fontSize > 0 and db.fontSize or math.floor(db.size * 0.52 + 0.5)
@@ -371,15 +388,30 @@ local function layout()
             button.text:SetText(text)
             local width = math.max(db.size, math.ceil(button.text:GetStringWidth()) + 8)
             local span = db.vertical and height or width
-            if offset > PAD and screenSpan > 0 and offset + span + PAD > screenSpan then
+            local newGroup = grouped and previousFamily and previousFamily ~= entry.family
+            local groupGap = newGroup and 5 or 0
+            if offset > PAD and screenSpan > 0 and offset + groupGap + span + PAD > screenSpan then
                 cross = cross + thickness + db.spacing
-                offset, thickness = PAD, 0
+                offset, thickness, segment = PAD, 0, nil
+            else
+                offset = offset + groupGap
             end
+            local x, y = db.vertical and cross or offset, db.vertical and offset or cross
+            if hasSegments then
+                if not segment or newGroup then
+                    segmentCount = segmentCount + 1
+                    segment = themes.BeginSegment(bar, segmentCount, x, y)
+                end
+                segment.spanWidth = math.max(segment.spanWidth, x + width - segment.startX)
+                segment.spanHeight = math.max(segment.spanHeight, y + height - segment.startY)
+            end
+            previousFamily = entry.family
             thickness = math.max(thickness, db.vertical and width or height)
             longest = math.max(longest, offset + span + PAD)
             button:SetSize(width, height)
             button:ClearAllPoints()
-            button:SetPoint("TOPLEFT", db.vertical and cross or offset, db.vertical and -offset or -cross)
+            button:SetPoint("TOPLEFT", x, -y)
+            themes.ArrangeButton(button, db.theme, width)
             offset = offset + span + db.spacing
             button:Show()
             paint(button)
@@ -392,6 +424,7 @@ local function layout()
     local breadth = cross + thickness + PAD
     bar:SetSize(db.vertical and breadth or longest, db.vertical and longest or breadth)
     bar:SetScale(db.scale)
+    themes.FinishSegments(bar, segmentCount, db.theme, db.vertical)
     local rgb = db.backgroundColor
     bar.background:SetColorTexture(rgb[1], rgb[2], rgb[3], db.backgroundOpacity / 100)
     bar.background:SetShown(db.background)

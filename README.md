@@ -12,7 +12,7 @@ TinyUI 是《魔兽世界：无限》的游戏内设置中心，内置简体中�
 
 | 模块 | 游戏内入口 | 当前维护的实现 |
 | --- | --- | --- |
-| [TinyUI](TinyUI/) | `/tui`、`/tinyui`、小地图齿轮或插件收纳 | [设置中心与页面注册](TinyUI/Core.lua)、[频道快捷条](TinyUI/ChannelBar/Bar.lua)和[外观设置](TinyUI/ChannelBar/Settings.lua)、[插件总览](TinyUI/Overview.lua)、[小地图入口](TinyUI/Minimap.lua)、[EasyMarks 标记轮盘设置页](TinyUI/EasyMarks.lua) |
+| [TinyUI](TinyUI/) | `/tui`、`/tinyui`、小地图齿轮或插件收纳 | [设置中心与页面注册](TinyUI/Core.lua)、[频道快捷条](TinyUI/ChannelBar/Bar.lua)、[主题绘制](TinyUI/ChannelBar/Themes.lua)和[外观设置](TinyUI/ChannelBar/Settings.lua)、[插件总览](TinyUI/Overview.lua)、[小地图入口](TinyUI/Minimap.lua)、[EasyMarks 标记轮盘设置页](TinyUI/EasyMarks.lua) |
 | [TinyPerf](TinyPerf/) | `/tinyperf`，或 TinyUI 的「性能与时间」 | [帧数、延迟、本地时间与位置](TinyPerf/TinyPerf.lua)、[设置与预览](TinyPerf/Settings.lua)、[采样测试](TinyPerf/tests/Sampling_test.lua) |
 | [TinySkills](TinySkills/) | `/tinyskills` 或 `/tks` | [技能升阶、新技能上栏、保护与撤销](TinySkills/Actions.lua)、[命令与存档](TinySkills/Core.lua)、[行为测试](TinySkills/tests/Actions_test.lua) |
 
@@ -30,7 +30,7 @@ TinyUI 是《魔兽世界：无限》的游戏内设置中心，内置简体中�
 
 ## 安装
 
-支持《魔兽世界：无限》客户端接口版本 `16001`，当前设置中心版本为 TinyUI 0.3.1。
+支持《魔兽世界：无限》客户端接口版本 `16001`，当前设置中心版本为 TinyUI 0.4.0。
 
 1. 下载源码或克隆仓库，把 `TinyUI` 和需要的配套插件目录放到游戏的 `_forever_/Interface/AddOns` 下。中文补丁分别与各自的原插件目录并排安装。
 2. 首次加入新插件目录后完全退出并重新启动游戏，在角色选择界面的插件列表中启用 TinyUI、需要的原插件和相应补丁。
@@ -49,6 +49,8 @@ TinyUI 是《魔兽世界：无限》的游戏内设置中心，内置简体中�
 
 在 TinyUI 左侧选择「频道快捷条」，或输入 `/qch`。左键选发言频道，右键编辑当前按钮，解锁后可以拖动整条位置。锁定后按住 Alt 仍可拖动。
 
+- 在「主题」或任意按钮的右键菜单里选择「经典彩线」「细线文字」「分组按钮」或「金边页签」。经典彩线就是原来的外观，也是升级时的默认主题。切换立即生效并保存，沿用已设定的频道名称、颜色、字号和位置。
+- 细线文字只给当前发言频道加短下划线。分组按钮把本地聊天、队伍与公会、密语、编号频道分别放在同一组。金边页签用细金边标出当前发言频道。横排和竖排都支持换行或换列。圆角和金边使用随插件分发的静态图集，维护时可用[生成脚本](scripts/build-channel-themes.py)重建。
 - 在「频道按钮」中选择队伍、公会或已加入的世界频道，输入要显示的文字并按回车。别名随实际频道名称保存，频道号变化后仍向同一频道发言。每个按钮可独立隐藏，也可从设置页找回。
 - 在「文字和背景」中调整字号、字体、描边、文字颜色、背景颜色和不透明度。按钮会随中文文字宽度扩展。可调整整条缩放、按钮高度与间距，选择横排或竖排。
 - 勾选「切换时保留草稿」后，切到队伍、公会或已加入的频道会带上输入框里的文字。点击密语会打开收件人输入。关闭「启用频道快捷条」会隐藏整条并停止监听频道与队伍变化。

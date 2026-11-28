@@ -95,6 +95,13 @@ TinyUI.RegisterPage("channels", "频道快捷条", function(parent)
     toggle("fade", "鼠标移开时淡出", 426, -79)
 
     label("文字和背景", 20, -124, "GameFontNormal")
+    label("主题", 320, -124)
+    local themeButton = button("", 375, -115, 162, function(owner)
+        MenuUtil.CreateContextMenu(owner, function(_, menu)
+            menu:CreateTitle("主题")
+            channels.AddThemeChoices(menu)
+        end)
+    end)
     local function pixels(v) return ("%d 像素"):format(v) end
     local function percent(v) return ("%d%%"):format(v) end
     slider("size", "按钮高度", 24, -157, 16, 40, 1, pixels)
@@ -197,6 +204,7 @@ TinyUI.RegisterPage("channels", "频道快捷条", function(parent)
             item.display:SetText(item.format(db[key]))
         end
         for key, sample in pairs(swatches) do sample:SetColorTexture(unpack(db[key])) end
+        themeButton:SetText(ns.ChannelBarThemes.names[db.theme])
         fontSize:SetText(db.fontSize == 0 and "随按钮高度" or pixels(db.fontSize))
         backgroundButton:SetEnabled(db.background)
         textButton:SetEnabled(not db.channelColors)
