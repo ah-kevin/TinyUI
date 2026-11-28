@@ -6,18 +6,25 @@ TinyUI 是《魔兽世界：无限》的游戏内设置中心。插件总览显�
 
 ## 源码与维护
 
-这个 Git 仓库是自维护插件的统一源码目录。每个顶层插件目录可独立安装，版本和加载顺序见目录里的同名 `.toc`。
+本仓库维护 4 个功能插件和 4 个独立简中补丁。开发时从下表找到对应实现，游戏内从同一行的入口验证。各模块的版本、依赖和加载顺序见目录里的同名 `.toc`。
 
-| 源码目录 | 用途 |
-| --- | --- |
-| [TinyUI](TinyUI/) | 无限服设置中心，集中打开各插件设置 |
-| [TinyPerf](TinyPerf/) | 帧数、延迟与本地时间 |
-| [TinySkills](TinySkills/) | 技能升阶、动作条整理与撤销，含行为测试 |
-| [MapQuestFont](MapQuestFont/) | 世界地图右侧任务列表的字号和缩放 |
-| [TipTac_zhCN](TipTac_zhCN/) | TipTac Forever 的设置汉化 |
-| [ExperienceForever_zhCN](ExperienceForever_zhCN/) | Experience Forever 的经验条、设置和提示汉化 |
-| [GoodRange_zhCN](GoodRange_zhCN/) | Good Range 的距离标尺、范围标签和设置汉化 |
-| [EasyMarksForever_zhCN](EasyMarksForever_zhCN/) | EasyMarks Forever 的快捷键、操作帮助和状态汉化 |
+### 功能插件
+
+| 模块 | 游戏内入口 | 当前维护的实现 |
+| --- | --- | --- |
+| [TinyUI](TinyUI/) | `/tui`、`/tinyui`、小地图齿轮或插件收纳 | [设置中心与页面注册](TinyUI/Core.lua)、[插件总览](TinyUI/Overview.lua)、[小地图入口](TinyUI/Minimap.lua)、[EasyMarks 标记轮盘设置页](TinyUI/EasyMarks.lua) |
+| [TinyPerf](TinyPerf/) | `/tinyperf`，或 TinyUI 的「性能与时间」 | [帧数、延迟、本地时间与位置](TinyPerf/TinyPerf.lua)、[设置与预览](TinyPerf/Settings.lua) |
+| [TinySkills](TinySkills/) | `/tinyskills` 或 `/tks` | [技能升阶、新技能上栏、保护与撤销](TinySkills/Actions.lua)、[命令与存档](TinySkills/Core.lua)、[行为测试](TinySkills/tests/Actions_test.lua) |
+| [MapQuestFont](MapQuestFont/) | `/mqfont`，或总览中的「地图任务字号」 | [世界地图任务列表的字号、缩放与恢复](MapQuestFont/MapQuestFont.lua) |
+
+### 独立简中补丁
+
+| 模块 | 游戏内入口 | 当前维护的实现 |
+| --- | --- | --- |
+| [TipTac_zhCN](TipTac_zhCN/) | `/tip` 打开设置，`/tipzh` 查看补丁状态 | [设置与搜索汉化](TipTac_zhCN/Main.lua)、[中文词表](TipTac_zhCN/Translations.lua)、[手动应用样式与备份](TipTac_zhCN/StylePreset.lua) |
+| [ExperienceForever_zhCN](ExperienceForever_zhCN/) | `/ef` | [经验条、声望提示与设置汉化](ExperienceForever_zhCN/Main.lua)、[中文词表](ExperienceForever_zhCN/Translations.lua) |
+| [GoodRange_zhCN](GoodRange_zhCN/) | `/grange` 或 `/goodrange` | [标尺、字体和设置窗口](GoodRange_zhCN/Main.lua)、[命令反馈](GoodRange_zhCN/Chat.lua)、[中文词表](GoodRange_zhCN/Translations.lua) |
+| [EasyMarksForever_zhCN](EasyMarksForever_zhCN/) | `/emf help`、`/emf status` | [快捷键名称与聊天反馈](EasyMarksForever_zhCN/Main.lua)、[帮助与状态词表](EasyMarksForever_zhCN/Translations.lua) |
 
 日常在本仓库修改、验证和提交源码，再将改动的插件同步到游戏 `_forever_/Interface/AddOns` 下的同名目录。第三方主插件由各自的发布渠道更新，角色配置由游戏保存在 `WTF` 目录。
 
@@ -51,3 +58,14 @@ TinyUI 是《魔兽世界：无限》的游戏内设置中心。插件总览显�
 | `/emf help`、`/emf status` | 查看 EasyMarks 的操作帮助、加载状态和快捷键信息 |
 
 小地图齿轮初始在左下侧，按住左键可沿边缘拖动，位置会在下次登录时恢复。TinyPerf 信息条解锁后，按住 Shift 并拖动左键可移动信息条，右键打开设置。
+
+## 验证与审查
+
+在有 Lua 5.1 的开发环境中，从仓库根目录运行 TinySkills 的既有行为测试。
+
+```sh
+cd TinySkills
+lua tests/Actions_test.lua
+```
+
+2026-11-28，用户在无限服客户端确认 GoodRange_zhCN 1.0.1 改善了操作设置时的卡顿。其余模块的审查发现、复现条件和验证范围见[本仓库 8 个模块的代码审查](docs/reviews/2026-11-28.md)。
