@@ -2,10 +2,61 @@ local rowInset, rowPadding = 18, 10
 local rowHeight, rowGap = 44, 4
 local versionOffset, statusOffset = 300, 184
 
+local function openChattynator(_, command)
+    TinyUI.Close()
+    -- /chatty toggles the dialog. Bring up an existing one when the hub was opened over it.
+    for _, name in ipairs(UISpecialFrames) do
+        if type(name) == "string" and name:match("^ChattynatorCustomiseDialog") then
+            local dialog = _G[name]
+            if dialog and dialog:IsVisible() then
+                dialog:Raise()
+                return
+            end
+        end
+    end
+    command("")
+end
+
+local function quickChannelsReady()
+    return type(QuickChannelsDB) == "table" and MenuUtil and type(MenuUtil.CreateContextMenu) == "function"
+end
+
+local function openQuickChannelsMenu(owner, command)
+    -- QuickChannels exposes settings on the right-click handler of its channel buttons.
+    if QuickChannelsBar and QuickChannelsBar:IsVisible() then
+        for _, channel in ipairs({ QuickChannelsBar:GetChildren() }) do
+            if channel:IsObjectType("Button") and channel:IsVisible() and type(channel.entry) == "table" then
+                local onClick = channel:GetScript("OnClick")
+                if type(onClick) == "function" then
+                    TinyUI.Close()
+                    onClick(channel, "RightButton")
+                    return
+                end
+            end
+        end
+    end
+
+    -- A user can hide every channel. Keep the overview button as the menu owner in this case.
+    local db = QuickChannelsDB
+    MenuUtil.CreateContextMenu(owner, function(_, menu)
+        menu:CreateTitle("QuickChannels")
+        menu:CreateCheckbox("锁定频道条", function() return db.locked end,
+            function() command(db.locked and "unlock" or "lock") end)
+        menu:CreateCheckbox("竖排", function() return db.vertical end,
+            function() command(db.vertical and "horizontal" or "vertical") end)
+        menu:CreateButton("显示全部频道按钮", function() command("showall") end)
+    end)
+end
+
 local addons = {
     { name = "ShadowedUnitFrames", title = "Shadowed Unit Frames", detail = "玩家、目标和宠物框体", command = "SHADOWEDUF" },
     { name = "Grid2", title = "Grid2", detail = "小队与团队框体", command = "ACECONSOLE_GRID2" },
     { name = "Platynator", title = "Platynator", detail = "姓名板", command = "Platynator" },
+    { name = "Chattynator", title = "Chattynator", detail = "主聊天窗口、标签与外观", command = "Chattynator", activeOnly = true,
+        openSettings = openChattynator },
+    { name = "QuickChannels", title = "QuickChannels", detail = "发言频道快捷条", command = "QUICKCHANNELS", activeOnly = true,
+        openSettings = openQuickChannelsMenu, ready = quickChannelsReady },
+    { name = "ChatForever", title = "ChatForever", detail = "密语窗口与角色资料", command = "CHATFOREVER", argument = "options", activeOnly = true },
     { name = "TipTac", title = "TipTac", detail = "鼠标提示", command = "TIPTAC" },
     { name = "ExperienceForever", title = "Experience Forever", detail = "经验条与升级统计", command = "ACECONSOLE_EF" },
     { name = "GoodRange", title = "Good Range", detail = "目标距离、姓名板标尺与技能范围", command = "GOODRANGE" },
@@ -44,10 +95,26 @@ local function getAddonStatus(name, character)
     return statuses.ready, version
 end
 
-local function makeRow(parent, spec, y)
+local function currentCharacter()
+    local guid = UnitGUID("player")
+    if issecretvalue and issecretvalue(guid) then return end
+    return guid
+end
+
+local function usable(spec, loaded, character)
+    if not spec.activeOnly then return loaded end
+    return loaded and character ~= nil
+        and C_AddOns.GetAddOnEnableState(spec.name, character) > Enum.AddOnEnableState.None
+end
+
+local function settingsCommand(spec)
+    if spec.ready and not spec.ready() then return end
+    local command = spec.command and SlashCmdList[spec.command]
+    if type(command) == "function" then return command end
+end
+
+local function makeRow(parent, spec)
     local row = CreateFrame("Frame", nil, parent)
-    row:SetPoint("TOPLEFT", parent, "TOPLEFT", rowInset, y)
-    row:SetPoint("TOPRIGHT", parent, "TOPRIGHT", -rowInset, y)
     row:SetHeight(rowHeight)
 
     local background = row:CreateTexture(nil, "BACKGROUND")
@@ -85,19 +152,54 @@ local function makeRow(parent, spec, y)
         button:SetPoint("RIGHT", -rowPadding, 0)
         button:SetSize(80, 23)
         button:SetText("打开设置")
-        button:SetScript("OnClick", function()
+        button:SetScript("OnClick", function(self)
+            if not C_AddOns.DoesAddOnExist(spec.name) then return end
             local _, loaded = C_AddOns.IsAddOnLoaded(spec.name)
-            if not loaded then return end
+            if not usable(spec, loaded, currentCharacter()) then return end
             if spec.page and TinyUI.OpenPage(spec.page) then return end
-            local handler = SlashCmdList[spec.command]
-            if type(handler) == "function" then
+            local handler = settingsCommand(spec)
+            if not handler then return end
+            if spec.openSettings then
+                spec.openSettings(self, handler)
+            else
                 TinyUI.Close()
-                handler("")
+                handler(spec.argument or "")
             end
         end)
     end
 
-    return { spec = spec, version = version, status = status, button = button }
+    return { frame = row, version = version, status = status, button = button }
+end
+
+local function refreshRows(list, specs, rows, y, character)
+    for _, spec in ipairs(specs) do
+        local status, version = getAddonStatus(spec.name, character)
+        local active = usable(spec, status == statuses.loaded, character)
+        local row = rows[spec.name]
+        if spec.activeOnly and not active then
+            if row then row.frame:Hide() end
+        else
+            if not row then
+                row = makeRow(list, spec)
+                rows[spec.name] = row
+            end
+            if row.y ~= y then
+                row.frame:SetPoint("TOPLEFT", list, "TOPLEFT", rowInset, y)
+                row.frame:SetPoint("TOPRIGHT", list, "TOPRIGHT", -rowInset, y)
+                row.y = y
+            end
+            row.frame:Show()
+            row.version:SetText(version)
+            row.status:SetText(status.label)
+            row.status:SetTextColor(status.r, status.g, status.b)
+            if row.button then
+                local available = (spec.page and TinyUI.HasPage(spec.page)) or settingsCommand(spec) ~= nil
+                row.button:SetEnabled(active and available)
+            end
+            y = y - rowHeight - rowGap
+        end
+    end
+    return y
 end
 
 TinyUI.RegisterPage("overview", "插件总览", function(parent)
@@ -130,41 +232,23 @@ TinyUI.RegisterPage("overview", "插件总览", function(parent)
     statusLabel:SetPoint("TOPLEFT", list, "TOPRIGHT", -rowInset - statusOffset, 0)
     statusLabel:SetText("加载状态")
 
-    local rows = {}
-    local rowY = -20
-    for _, spec in ipairs(addons) do
-        rows[#rows + 1] = makeRow(list, spec, rowY)
-        rowY = rowY - rowHeight - rowGap
-    end
-
     local localeLabel = list:CreateFontString(nil, "ARTWORK", "GameFontNormal")
-    localeLabel:SetPoint("TOPLEFT", rowInset + rowPadding, rowY - 12)
     localeLabel:SetText("简体中文补丁")
 
-    rowY = rowY - 32
-    for _, spec in ipairs(companions) do
-        rows[#rows + 1] = makeRow(list, spec, rowY)
-        rowY = rowY - rowHeight - rowGap
-    end
-
     local localeNote = list:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
-    localeNote:SetPoint("TOPLEFT", rowInset + rowPadding, rowY - 8)
     localeNote:SetTextColor(0.68, 0.73, 0.79)
     localeNote:SetText("补丁在简体中文客户端应用。加载状态只反映补丁是否已加载。")
-    list:SetHeight(-rowY + 32)
 
+    local rows, sectionY = {}, nil
     return function()
-        local character = UnitName("player") or "0"
-        for _, row in ipairs(rows) do
-            local status, version = getAddonStatus(row.spec.name, character)
-            row.version:SetText(version)
-            row.status:SetText(status.label)
-            row.status:SetTextColor(status.r, status.g, status.b)
-            if row.button then
-                local spec = row.spec
-                local available = (spec.page and TinyUI.HasPage(spec.page)) or type(SlashCmdList[spec.command]) == "function"
-                row.button:SetEnabled(status == statuses.loaded and available)
-            end
+        local character = currentCharacter()
+        local nextY = refreshRows(list, addons, rows, -20, character)
+        local bottomY = refreshRows(list, companions, rows, nextY - 32, character)
+        if sectionY ~= nextY then
+            sectionY = nextY
+            localeLabel:SetPoint("TOPLEFT", rowInset + rowPadding, nextY - 12)
+            localeNote:SetPoint("TOPLEFT", rowInset + rowPadding, bottomY - 8)
+            list:SetHeight(-bottomY + 32)
         end
     end
 end)
