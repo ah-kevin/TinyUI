@@ -10,7 +10,6 @@ login:SetScript("OnEvent", function(self)
             icon = iconTexture,
             func = TinyUI.Toggle,
         })
-        return
     end
 
     local minimap = Minimap

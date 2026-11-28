@@ -12,6 +12,7 @@ local addons = {
     { name = "EasyMarksForever", title = "EasyMarks Forever", detail = "团队目标标记与世界标记轮盘", page = "easymarks" },
     { name = "TinyPerf", title = "TinyPerf", detail = "帧数、延迟和本地时间", page = "tinyperf", command = "TINYPERF" },
     { name = "TinySkills", title = "TinySkills", detail = "技能与动作条管理", command = "TINYSKILLS" },
+    { name = "MapQuestFont", title = "地图任务字号", detail = "世界地图右侧任务列表的字号", command = "MAPQUESTFONT" },
 }
 
 local companions = {
