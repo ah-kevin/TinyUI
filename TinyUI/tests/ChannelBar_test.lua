@@ -16,7 +16,7 @@ function methods:SetText(text) self.text = text; if self.scripts.OnTextChanged t
 function methods:GetText() return self.text end
 function methods:SetFont(font, size, style) self.font, self.fontSize, self.style = font, size, style end
 function methods:GetStringWidth() local _, n = (self.text or ""):gsub("[^\128-\191]", ""); return n * (self.fontSize or 12) end
-function methods:SetSize(w,h) self.w, self.h = w,h end
+function methods:SetSize(w,h) self.w, self.h, self.sizeCalls = w,h,(self.sizeCalls or 0)+1 end
 function methods:SetHeight(v) self.h = v end
 function methods:GetWidth() return self.w end
 function methods:GetHeight() return self.h end
@@ -149,6 +149,14 @@ local reads=channelReads
 for i=1,20 do fire("GROUP_ROSTER_UPDATE"); fire("CHANNEL_UI_UPDATE") end
 assert(#timers==1); flush(); assert(channelReads==reads+1)
 assert(findButton("CH:世界").text.text=="7")
+local layouts = TinyUIChannelBar.sizeCalls
+reads=channelReads
+for i=1,20 do fire("GROUP_ROSTER_UPDATE"); flush() end
+assert(TinyUIChannelBar.sizeCalls==layouts and channelReads==reads)
+for i=1,20 do fire("CHANNEL_UI_UPDATE"); flush() end
+assert(TinyUIChannelBar.sizeCalls==layouts and channelReads==reads+20)
+canWorld=false; fire("CHANNEL_UI_UPDATE"); flush(); assert(not findButton("CH:世界"))
+canWorld=true; fire("CHANNEL_UI_UPDATE"); flush(); assert(findButton("CH:世界"))
 
 click(findButton("CH:世界"),"RightButton"); menuItems["编辑按钮文字和外观"]()
 assert(page and control("7. 世界") and editBox().text=="7")

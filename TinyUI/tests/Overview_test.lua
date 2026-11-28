@@ -43,6 +43,7 @@ TinyUI = {
 UISpecialFrames = {}
 SlashCmdList = {
     Chattynator = function(arg) opened = {"Chattynator", arg} end,
+    ROLLOCKHAWKTRACKER = function(arg) opened = {"RollockHawkTracker", arg} end,
     CHATFOREVER = function(arg) opened = {"ChatForever", arg} end,
 }
 assert(loadfile("Overview.lua"))()
@@ -79,9 +80,13 @@ opened = nil
 enabled.Chattynator = false
 click("Chattynator"); assert(not opened)
 installed.ChatForever, loaded.ChatForever = nil, nil
+installed.RollockHawkTracker, loaded.RollockHawkTracker, enabled.RollockHawkTracker = true, true, true
+refresh(); click("召唤雄鹰计时"); assert(opened[1] == "RollockHawkTracker" and opened[2] == "")
+enabled.RollockHawkTracker = false
 installed.QuickChannels, loaded.QuickChannels, enabled.QuickChannels = true, true, true
 assert(row("QuickChannels") == nil)
 refresh()
 for _, name in ipairs(names) do assert(not row(name).shown) end
 assert(row("TipTac").points.TOPLEFT[4] == firstY)
+assert(not row("召唤雄鹰计时").shown)
 print("PASS optional chat entries, settings routing and compact layout")

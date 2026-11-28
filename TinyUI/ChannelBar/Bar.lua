@@ -108,30 +108,49 @@ edge("TOPRIGHT", "BOTTOMRIGHT", 1)
 local buttons, entries = {}, {}
 local activeType, activeChannel
 local running, pending, fadeTarget = false, false, 1
+local pendingWork = {}
 local PAD = 4
 
-local function addJoinedChannels(...)
+local function updateJoined(...)
     local count = select("#", ...)
     local third = select(3, ...)
     local stride = type(third) == "number" and 2 or 3
+    local index, changed = #fixed, false
     for i = 1, count, stride do
         local number, name, disabled = select(i, ...)
         if not (issecretvalue and (issecretvalue(name) or issecretvalue(number) or issecretvalue(disabled)))
             and type(number) == "number" and type(name) == "string" then
-            entries[#entries + 1] = {id="CH:" .. name, key="CHANNEL", name=name, number=number,
-                short=tostring(number), color="CHANNEL" .. number, usable=stride == 2 or not disabled}
+            index = index + 1
+            local previous = entries[index]
+            local usable = stride == 2 or not disabled
+            if not previous or previous.number ~= number or previous.name ~= name or previous.usable ~= usable then
+                entries[index] = {id="CH:" .. name, key="CHANNEL", name=name, number=number,
+                    short=tostring(number), color="CHANNEL" .. number, usable=usable}
+                changed = true
+            end
         end
     end
+    for i = #entries, index + 1, -1 do
+        entries[i] = nil
+        changed = true
+    end
+    return changed
+end
+
+local function updateGroups()
+    local changed = false
+    for i, entry in ipairs(fixed) do
+        local usable = not entry.available or not not entry.available()
+        if entry.usable ~= usable then changed = true end
+        entry.id, entry.usable = entry.id or entry.key, usable
+        entries[i] = entry
+    end
+    return changed
 end
 
 local function collect()
-    wipe(entries)
-    for _, entry in ipairs(fixed) do
-        entry.id = entry.id or entry.key
-        entry.usable = not entry.available or entry.available()
-        entries[#entries + 1] = entry
-    end
-    addJoinedChannels(GetChannelList())
+    updateGroups()
+    updateJoined(GetChannelList())
 end
 
 function channels.Label(entry)
@@ -382,9 +401,14 @@ local function layout()
 end
 
 local events = CreateFrame("Frame")
-local updates = {"PLAYER_ENTERING_WORLD", "GROUP_ROSTER_UPDATE", "PARTY_LEADER_CHANGED",
-    "PLAYER_GUILD_UPDATE", "GUILD_ROSTER_UPDATE", "CHANNEL_UI_UPDATE", "CHAT_MSG_CHANNEL_NOTICE", "UPDATE_CHAT_COLOR",
-    "DISPLAY_SIZE_CHANGED", "UI_SCALE_CHANGED"}
+local updates = {
+    PLAYER_ENTERING_WORLD = "all",
+    GROUP_ROSTER_UPDATE = "groups", PARTY_LEADER_CHANGED = "groups",
+    PLAYER_GUILD_UPDATE = "groups", GUILD_ROSTER_UPDATE = "groups",
+    CHANNEL_UI_UPDATE = "channels", CHAT_MSG_CHANNEL_NOTICE = "channels",
+    DISPLAY_SIZE_CHANGED = "layout", UI_SCALE_CHANGED = "layout",
+    UPDATE_CHAT_COLOR = "color",
+}
 local hookedBoxes = {}
 local function hookEditBoxes()
     for i = 1, NUM_CHAT_WINDOWS or 10 do
@@ -409,7 +433,7 @@ function channels.Apply()
     local enable = db.enabled and not channels.legacyActive
     if enable ~= running then
         running = enable
-        for _, name in ipairs(updates) do
+        for name in pairs(updates) do
             if running then events:RegisterEvent(name) else events:UnregisterEvent(name) end
         end
         if running then
@@ -432,14 +456,19 @@ function channels.GetEntries()
     return entries
 end
 
-local function queueLayout()
-    if pending or not running then return end
+local function queueLayout(kind)
+    if not running then return end
+    pendingWork[kind] = true
+    if pending then return end
     pending = true
     C_Timer.After(0.05, function()
         pending = false
+        local all, groups, joined, force = pendingWork.all, pendingWork.groups, pendingWork.channels, pendingWork.layout
+        wipe(pendingWork)
         if not running then return end
-        collect()
-        channels.Apply()
+        local changed = (all or groups) and updateGroups()
+        if (all or joined) and updateJoined(GetChannelList()) then changed = true end
+        if changed or all or force then channels.Apply() end
     end)
 end
 
@@ -494,5 +523,5 @@ events:SetScript("OnEvent", function(self, event, name)
         place()
         channels.Apply()
     elseif event == "UPDATE_CHAT_COLOR" then paintVisible()
-    else queueLayout() end
+    else queueLayout(updates[event]) end
 end)

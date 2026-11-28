@@ -6,7 +6,7 @@ TinyUI 是《魔兽世界：无限》的游戏内设置中心，内置简体中�
 
 ## 源码与维护
 
-本仓库维护 3 个功能插件和 4 个独立简中补丁。开发时从下表找到对应实现，游戏内从同一行的入口验证。各模块的版本、依赖和加载顺序见目录里的同名 `.toc`。
+本仓库维护 3 个功能插件和 5 个独立简中补丁。开发时从下表找到对应实现，游戏内从同一行的入口验证。各模块的版本、依赖和加载顺序见目录里的同名 `.toc`。
 
 ### 功能插件
 
@@ -20,6 +20,7 @@ TinyUI 是《魔兽世界：无限》的游戏内设置中心，内置简体中�
 
 | 模块 | 游戏内入口 | 当前维护的实现 |
 | --- | --- | --- |
+| [RollockHawkTracker_zhCN](RollockHawkTracker_zhCN/) | `/hawk` 或 TinyUI 总览的「召唤雄鹰计时」 | [猎人雄鹰计数、倒计时、位置和缩放设置、施法提示与命令汉化](RollockHawkTracker_zhCN/Main.lua)，适配 Summon Hawk Timer 0.2.3 |
 | [TipTac_zhCN](TipTac_zhCN/) | `/tip` 打开设置，`/tipzh` 查看补丁状态 | [设置与搜索汉化](TipTac_zhCN/Main.lua)、[中文词表](TipTac_zhCN/Translations.lua)、[手动应用样式与备份](TipTac_zhCN/StylePreset.lua) |
 | [ExperienceForever_zhCN](ExperienceForever_zhCN/) | `/ef` | [经验条、声望提示与设置汉化](ExperienceForever_zhCN/Main.lua)、[中文词表](ExperienceForever_zhCN/Translations.lua) |
 | [GoodRange_zhCN](GoodRange_zhCN/) | `/grange` 或 `/goodrange` | [标尺、字体和设置窗口](GoodRange_zhCN/Main.lua)、[命令反馈](GoodRange_zhCN/Chat.lua)、[中文词表](GoodRange_zhCN/Translations.lua) |
@@ -29,7 +30,7 @@ TinyUI 是《魔兽世界：无限》的游戏内设置中心，内置简体中�
 
 ## 安装
 
-支持《魔兽世界：无限》客户端接口版本 `16001`，当前设置中心版本为 TinyUI 0.3.0。
+支持《魔兽世界：无限》客户端接口版本 `16001`，当前设置中心版本为 TinyUI 0.3.1。
 
 1. 下载源码或克隆仓库，把 `TinyUI` 和需要的配套插件目录放到游戏的 `_forever_/Interface/AddOns` 下。中文补丁分别与各自的原插件目录并排安装。
 2. 首次加入新插件目录后完全退出并重新启动游戏，在角色选择界面的插件列表中启用 TinyUI、需要的原插件和相应补丁。
@@ -84,6 +85,13 @@ lua tests/Sampling_test.lua
 cd ../TinyUI
 lua tests/Overview_test.lua
 lua tests/ChannelBar_test.lua
+```
+
+猎人雄鹰计时的汉化测试直接加载已安装的 Summon Hawk Timer 0.2.3。以下命令从本仓库根目录运行。
+
+```sh
+cd RollockHawkTracker_zhCN
+lua tests/Localization_test.lua "/Applications/World of Warcraft/_forever_/Interface/AddOns/RollockHawkTracker/RollockHawkTracker.lua"
 ```
 
 2026-11-28，用户在无限服客户端确认 GoodRange_zhCN 1.0.1 改善了操作设置时的卡顿。其余模块的复现条件和优化验证见[仓库代码审查与处理结果](docs/reviews/2026-11-28.md)。

@@ -1,0 +1,6 @@
+## Interface: 16001
+## Title: 召唤雄鹰计时 · 简体中文补丁
+## Notes: 汉化 Summon Hawk Timer 的猎人计时框、设置、施法提示和命令反馈。
+## Version: 1.0.0
+## Dependencies: RollockHawkTracker
+Main.lua

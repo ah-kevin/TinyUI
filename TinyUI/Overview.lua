@@ -24,6 +24,7 @@ local addons = {
     { name = "Chattynator", title = "Chattynator", detail = "主聊天窗口、标签与外观", command = "Chattynator", activeOnly = true,
         openSettings = openChattynator },
     { name = "ChatForever", title = "ChatForever", detail = "密语窗口与角色资料", command = "CHATFOREVER", argument = "options", activeOnly = true },
+    { name = "RollockHawkTracker", title = "召唤雄鹰计时", detail = "Summon Hawk Timer · 猎人计时框", command = "ROLLOCKHAWKTRACKER", activeOnly = true },
     { name = "TipTac", title = "TipTac", detail = "鼠标提示", command = "TIPTAC" },
     { name = "ExperienceForever", title = "Experience Forever", detail = "经验条与升级统计", command = "ACECONSOLE_EF" },
     { name = "GoodRange", title = "Good Range", detail = "目标距离、姓名板标尺与技能范围", command = "GOODRANGE" },
@@ -33,6 +34,7 @@ local addons = {
 }
 
 local companions = {
+    { name = "RollockHawkTracker_zhCN", title = "召唤雄鹰计时简体中文补丁", detail = "计时框、设置、施法提示与命令反馈" },
     { name = "TipTac_zhCN", title = "TipTac 简体中文补丁", detail = "适配 TipTacOptions 11.27.26" },
     { name = "ExperienceForever_zhCN", title = "Experience Forever 简体中文补丁", detail = "经验条与设置的中文翻译" },
     { name = "GoodRange_zhCN", title = "Good Range 简体中文补丁", detail = "距离标尺、范围标签与设置" },
