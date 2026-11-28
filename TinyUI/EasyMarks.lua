@@ -43,12 +43,20 @@ TinyUI.RegisterPage("easymarks", "标记轮盘", function(parent)
         input:SetSize(68, 24)
         input:SetPoint("TOPLEFT", 136, y)
         input:SetAutoFocus(false)
+        input:HookScript("OnTextChanged", function(self, userInput)
+            if userInput then self.edited = true end
+        end)
         local function apply()
             input:ClearFocus()
+            input.edited = nil
             run(command .. " " .. input:GetText())
         end
         input:SetScript("OnEnterPressed", apply)
-        input:SetScript("OnEscapePressed", function() input:ClearFocus(); refresh() end)
+        input:SetScript("OnEscapePressed", function()
+            input:ClearFocus()
+            input.edited = nil
+            refresh()
+        end)
         local applyButton = button("应用", 217, y, 62, apply)
         label(range, 291, y - 6, "GameFontHighlightSmall")
         return input, applyButton
@@ -73,7 +81,10 @@ TinyUI.RegisterPage("easymarks", "标记轮盘", function(parent)
     help:SetJustifyH("LEFT")
     help:SetWordWrap(true)
     button("查看状态", 22, -459, 100, function() run("status") end)
-    local reset = button("恢复默认", 134, -459, 100, function() run("reset") end)
+    local reset = button("恢复默认", 134, -459, 100, function()
+        scale.edited, speed.edited = nil, nil
+        run("reset")
+    end)
 
     refresh = function()
         local db = EasyMarksForeverDB
@@ -85,10 +96,12 @@ TinyUI.RegisterPage("easymarks", "标记轮盘", function(parent)
         else state:SetText("数值输入后按回车或点击「应用」。") end
         enabled:SetChecked(ready and db.enabled)
         enabled:SetEnabled(editable)
-        scale:SetText(ready and tostring(db.scale) or "")
-        speed:SetText(ready and tostring(db.interval) or "")
+        if not scale.edited then scale:SetText(ready and tostring(db.scale) or "") end
+        if not speed.edited then speed:SetText(ready and tostring(db.interval) or "") end
         for _, control in ipairs({ scale, speed, applyScale, applySpeed, reset }) do control:SetEnabled(editable) end
         keySettings:SetEnabled(not combat and Settings and Settings.OpenToCategory and Settings.KEYBINDINGS_CATEGORY_ID ~= nil)
+    end
+    local function refreshBindings()
         for i, entry in ipairs(bindings) do
             local first, second = GetBindingKey("CLICK " .. entry[1] .. ":LeftButton")
             local text = first and GetBindingText(first, "KEY_") or "未绑定"
@@ -99,6 +112,13 @@ TinyUI.RegisterPage("easymarks", "标记轮盘", function(parent)
     parent:RegisterEvent("PLAYER_REGEN_DISABLED")
     parent:RegisterEvent("PLAYER_REGEN_ENABLED")
     parent:RegisterEvent("UPDATE_BINDINGS")
-    parent:SetScript("OnEvent", function() if parent:IsVisible() then refresh() end end)
-    return refresh
+    parent:SetScript("OnEvent", function(_, event)
+        if not parent:IsVisible() then return end
+        if event == "UPDATE_BINDINGS" then refreshBindings() else refresh() end
+    end)
+    parent:HookScript("OnHide", function() scale.edited, speed.edited = nil, nil end)
+    return function()
+        refresh()
+        refreshBindings()
+    end
 end)

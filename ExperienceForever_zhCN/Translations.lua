@@ -7,6 +7,9 @@ patch.options = {
     ["Use Class Color"] = "使用职业颜色",
     ["Show Hunter Pet XP Bar"] = "显示猎人宠物经验条",
     ["Show Pet Text"] = "显示宠物经验文字",
+    ["Show Completed Quest XP"] = "显示待交任务经验",
+    ["Include XP from completed quests on the bar and in the text items. Turn off to see just your XP and rested XP; the rested section then starts straight after your current XP."] =
+        "在经验条和文字中计入已完成待交任务的经验。关闭后只显示当前经验与休息经验，休息经验段会紧接当前经验。",
     ["Show Reputation Bar"] = "显示声望条",
     ["Show a reputation bar directly below the main bar."] = "在主经验条下方显示声望条。",
     ["Follow Watched Faction"] = "跟随正在追踪的阵营",

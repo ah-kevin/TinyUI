@@ -12,11 +12,10 @@ local addons = {
     { name = "EasyMarksForever", title = "EasyMarks Forever", detail = "团队目标标记与世界标记轮盘", page = "easymarks" },
     { name = "TinyPerf", title = "TinyPerf", detail = "帧数、延迟和本地时间", page = "tinyperf", command = "TINYPERF" },
     { name = "TinySkills", title = "TinySkills", detail = "技能与动作条管理", command = "TINYSKILLS" },
-    { name = "MapQuestFont", title = "地图任务字号", detail = "世界地图右侧任务列表的字号", command = "MAPQUESTFONT" },
 }
 
 local companions = {
-    { name = "TipTac_zhCN", title = "TipTac 简体中文补丁", detail = "词表基于 TipTacOptions 10.20.26" },
+    { name = "TipTac_zhCN", title = "TipTac 简体中文补丁", detail = "适配 TipTacOptions 11.27.26" },
     { name = "ExperienceForever_zhCN", title = "Experience Forever 简体中文补丁", detail = "经验条与设置的中文翻译" },
     { name = "GoodRange_zhCN", title = "Good Range 简体中文补丁", detail = "距离标尺、范围标签与设置" },
     { name = "EasyMarksForever_zhCN", title = "EasyMarks Forever 简体中文补丁", detail = "快捷键、操作提示与命令反馈" },

@@ -42,20 +42,27 @@ local function ValueColor(value, latency)
 end
 
 local function ApplyAppearance(view, db)
-    local font = GetLocale() == "zhCN" and "Fonts\\ARKai_T.ttf" or STANDARD_TEXT_FONT
-    if not view.text:SetFont(font or "Fonts\\FRIZQT__.TTF", db.fontSize, "OUTLINE") then
-        view.text:SetFontObject(GameFontNormal)
+    if view.fontSize ~= db.fontSize then
+        local font = GetLocale() == "zhCN" and "Fonts\\ARKai_T.ttf" or STANDARD_TEXT_FONT
+        if not view.text:SetFont(font or "Fonts\\FRIZQT__.TTF", db.fontSize, "OUTLINE") then
+            view.text:SetFontObject(GameFontNormal)
+        end
+        view.frame:SetHeight(db.fontSize + 14)
+        view.fontSize = db.fontSize
+        view.lastText = nil
     end
-    view.frame:SetHeight(db.fontSize + 14)
     view.background:SetColorTexture(0.025, 0.03, 0.045, db.background)
     view.accent:SetAlpha(db.background > 0 and 1 or 0)
 end
 
 local function RenderText(view, value)
+    if value == view.lastText then return end
+    view.lastText = value
     view.text:SetText(value)
+    view.frame:SetShown(value ~= "")
+    if value == "" then return end
     local width = math.max(60, math.ceil(view.text:GetStringWidth()) + 24)
     if view.frame:GetWidth() ~= width then view.frame:SetWidth(width) end
-    view.frame:SetShown(value ~= "")
 end
 
 function ns.CreatePreview(parent)
@@ -66,15 +73,16 @@ function ns.CreatePreview(parent)
 end
 
 function ns.Update()
-    local fps = math.floor(GetFramerate() + 0.5)
-    local _, _, home, world = GetNetStats()
     local parts = {}
     local function Add(label, value, latency)
         parts[#parts + 1] = string.format("|cffc9b78f%s|r |c%s%d|r%s", label, ValueColor(value, latency), value, latency and "|cff8e98a5 ms|r" or "")
     end
-    if TinyPerfDB.fps then Add("FPS", fps, false) end
-    if TinyPerfDB.home then Add("本地", home, true) end
-    if TinyPerfDB.world then Add("世界", world, true) end
+    if TinyPerfDB.fps then Add("FPS", math.floor(GetFramerate() + 0.5), false) end
+    if TinyPerfDB.home or TinyPerfDB.world then
+        local _, _, home, world = GetNetStats()
+        if TinyPerfDB.home then Add("本地", home, true) end
+        if TinyPerfDB.world then Add("世界", world, true) end
+    end
     if TinyPerfDB.clock then
         parts[#parts + 1] = "|cffc9b78f时间|r |cfff1f0ec" .. date("%H:%M") .. "|r"
     end
@@ -94,10 +102,12 @@ function ns.Apply(restartTimer)
     frame:ClearAllPoints()
     frame:SetPoint(db.corner, UIParent, db.corner, db.x, db.y)
     ns.Update()
-    if restartTimer or not ns.ticker then
-        if ns.ticker then ns.ticker:Cancel() end
-        ns.ticker = C_Timer.NewTicker(db.interval, ns.Update)
+    local active = db.fps or db.home or db.world or db.clock
+    if ns.ticker and (restartTimer or not active) then
+        ns.ticker:Cancel()
+        ns.ticker = nil
     end
+    if active and not ns.ticker then ns.ticker = C_Timer.NewTicker(db.interval, ns.Update) end
 end
 
 function ns.Place(corner)
@@ -148,6 +158,7 @@ frame:RegisterEvent("PLAYER_LOGOUT")
 frame:SetScript("OnEvent", function(_, event)
     if event == "PLAYER_LOGOUT" then
         if ns.ticker then ns.ticker:Cancel() end
+        ns.ticker = nil
         return
     end
     TinyPerfDB = type(TinyPerfDB) == "table" and TinyPerfDB or {}

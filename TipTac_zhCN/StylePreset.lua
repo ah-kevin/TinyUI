@@ -12,7 +12,12 @@ function ns.ApplyStyle()
     end
     local lib = LibStub:GetLibrary("LibFroznFunctions-1.0")
     local db = lib:CreateDbWithLibAceDB("TipTac_Config")
-    local backupName = "调整前备份-" .. date("%m%d-%H%M%S")
+    local baseName = "调整前备份-" .. date("%m%d-%H%M%S")
+    local backupName, suffix = baseName, 2
+    while TipTac_Config.profiles[backupName] do
+        backupName = baseName .. "-" .. suffix
+        suffix = suffix + 1
+    end
     -- Copy values without renaming or editing the current profile's identity.
     TipTac_Config.profiles[backupName] = CopyTable(db.profile)
     local style = {

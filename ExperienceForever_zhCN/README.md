@@ -1,6 +1,6 @@
 # Experience Forever 简体中文补丁
 
-适用于《魔兽世界：无限》简体中文客户端（Interface 16001）。支持 Experience Forever 1.2.1 与 2.0.4。
+适用于《魔兽世界：无限》简体中文客户端（Interface 16001）。支持 Experience Forever 1.2.1、2.0.4 和 2.0.7。补丁 1.2.1 补齐了新版「显示待交任务经验」选项及说明。
 
 将 `ExperienceForever_zhCN` 文件夹放入 `/Applications/World of Warcraft/_forever_/Interface/AddOns/`，和 `ExperienceForever`、`TipTac_zhCN` 并排。首次安装后重启游戏，启用 `ExperienceForever` 和本补丁。进入游戏输入 `/ef` 打开设置。
 

@@ -9,7 +9,7 @@ end
 
 local function World()
     local world = { book = {}, names = {}, bars = {}, timers = {}, messages = {}, scans = 0, frames = {}, changes = 0 }
-    Enum = { SpellBookSpellBank = { Player = 0 }, SpellBookItemType = { Spell = 1 }, SpellBookSkillLineIndex = { General = 1 } }
+    Enum = { SpellBookSpellBank = { Player = 0 }, SpellBookItemType = { Spell = 1, FutureSpell = 2 }, SpellBookSkillLineIndex = { General = 1 } }
     C_Timer = { After = function(_, callback) world.timers[#world.timers + 1] = callback end }
     C_SpellBook = {
         GetNumSpellBookSkillLines = function() world.scans = world.scans + 1; return 2 end,
@@ -18,7 +18,7 @@ local function World()
         end,
         GetSpellBookItemInfo = function(index)
             local entry = index <= #world.general and world.general[index] or world.book[index - #world.general]
-            return { spellID = entry.id, name = entry.name, itemType = 1, isPassive = entry.passive, isOffSpec = entry.offspec }
+            return { spellID = entry.id, name = entry.name, itemType = entry.itemType or 1, isPassive = entry.passive, isOffSpec = entry.offspec }
         end,
         IsSpellBookItemLowRank = function(index)
             local entry = index <= #world.general and world.general[index] or world.book[index - #world.general]
@@ -100,7 +100,7 @@ local function World()
         assert(loadfile("Actions.lua"))("TinySkills", self.ns)
         self.ns.Actions:Initialize()
     end
-    function world:Learn(id) self:Fire("LEARNED_SPELL_IN_SKILL_LINE", id, 2, false) end
+    function world:Learn(id, line, isGuild) self:Fire("LEARNED_SPELL_IN_SKILL_LINE", id, line or 2, isGuild or false) end
     function world:ID(slot) return self.bars[slot] and self.bars[slot][2] end
     function world:FillMain()
         for slot = 1, 12 do self.bars[slot] = { "macro", 900 + slot } end
@@ -196,7 +196,7 @@ Case("passive, General and off-spec entries do not become action buttons", funct
     local w = World(); w:Start()
     w:Spell(201, "被动", nil, true); w:Spell(202, "非当前专精", nil, false, true)
     w.general[1] = { id = 203, name = "炼金术" }; w.names[203] = "炼金术"
-    w:Learn(201); w:Learn(202); w:Learn(203); w:Flush()
+    w:Learn(201); w:Learn(202); w:Learn(203, 1); w:Flush()
     Equal(w.changes, 0)
 end)
 
@@ -207,6 +207,81 @@ Case("learning event bursts are merged into one scan and leave no timer", functi
     w:Learn(202)
     Equal(#w.timers, 1); w:Flush()
     Equal(w.scans, scans + 1); Equal(w.changes, 2); Equal(#w.timers, 0)
+end)
+
+Case("spellbook changes without a learn never scan action slots", function()
+    local w = World(); w:Start()
+    local get, reads = GetActionInfo, 0
+    GetActionInfo = function(slot) reads = reads + 1; return get(slot) end
+    local scans = w.scans
+    w:Fire("SPELLS_CHANGED"); w:Flush()
+    Equal(w.scans, scans + 1); Equal(reads, 0); Equal(w.changes, 0)
+end)
+
+Case("a delayed book entry waits for a book event without polling the cursor", function()
+    local w = World(); w:Start()
+    w:Learn(201); w:Flush()
+    w:Fire("SPELLS_CHANGED"); w:Flush()
+    w:Fire("CURSOR_CHANGED"); w:Fire("PLAYER_REGEN_ENABLED")
+    Equal(#w.timers, 0); Equal(w.changes, 0)
+    w:Spell(201, "震荡射击"); w:Fire("SPELLS_CHANGED"); w:Flush()
+    Equal(w:ID(1), 201)
+    w:Fire("SPELLS_CHANGED"); w:Flush()
+    Equal(w.changes, 1)
+end)
+
+Case("a temporarily future rank keeps the pre-learn rank and preserves lower buttons", function()
+    local w = World(); w:Spell(100, "射击", true); w:Spell(101, "射击")
+    w.bars[1], w.bars[2] = { "spell", 101 }, { "spell", 100 }
+    w:Start(); w:Learn(102)
+    local oldBook = w.book
+    w.book = { { id = 102, name = "射击", itemType = Enum.SpellBookItemType.FutureSpell } }
+    w:Flush(); Equal(w.changes, 0)
+    w.book = oldBook; w.book[2].low = true; w:Spell(102, "射击")
+    w:Fire("SPELLS_CHANGED"); w:Flush()
+    Equal(w:ID(1), 102); Equal(w:ID(2), 100); Equal(w.changes, 1)
+end)
+
+Case("one batch of distinct new skills scans the bars once", function()
+    local w = World(); w:Start()
+    local get, reads = GetActionInfo, 0
+    GetActionInfo = function(slot) reads = reads + 1; return get(slot) end
+    for id = 201, 203 do w:Spell(id, "技能" .. id); w:Learn(id) end
+    w:Flush()
+    Equal(w.changes, 3); Equal(reads, 183) -- 180 slots, plus verification of three placements.
+end)
+
+Case("successive book updates advance the intermediate rank without touching a deliberate lower rank", function()
+    local w = World(); w:Spell(100, "射击", true); w:Spell(101, "射击")
+    w.bars[1], w.bars[2] = { "spell", 101 }, { "spell", 100 }; w:Start()
+    w:Learn(102); w:Learn(103); w.book[2].low = true; w:Spell(102, "射击"); w:Flush()
+    Equal(w:ID(1), 102)
+    w.bars[3] = { "spell", 101 }
+    w.book[3].low = true; w:Spell(103, "射击"); w:Fire("SPELLS_CHANGED"); w:Flush()
+    Equal(w:ID(1), 103); Equal(w:ID(2), 100); Equal(w:ID(3), 101)
+end)
+
+Case("a delayed second rank does not re-add a newly placed spell the player removed", function()
+    local w = World(); w:Start(); w:Learn(201); w:Learn(202)
+    w:Spell(201, "震荡射击"); w:Flush(); Equal(w:ID(1), 201)
+    w.bars[1] = nil; w.book[1].low = true
+    w:Spell(202, "震荡射击"); w:Fire("SPELLS_CHANGED"); w:Flush()
+    Equal(w.changes, 1); Equal(w:ID(1), nil)
+end)
+
+Case("excluded and disabled-time notices do not later backfill the bar", function()
+    local w = World(); w:Start()
+    w:Spell(201, "被动", nil, true); w:Spell(202, "其他专精", nil, false, true)
+    w:Learn(201); w:Learn(202); w:Learn(203, 1); w:Learn(204, 2, true); w:Flush()
+    w.book[1].passive, w.book[2].offspec = false, false
+    w:Spell(203, "专业"); w:Spell(204, "公会"); w:Fire("SPELLS_CHANGED"); w:Flush()
+    Equal(w.changes, 0)
+    w:Learn(205); w:Flush()
+    w.ns.db.upgradeRanks, w.ns.db.placeNewSpells = false, false
+    w.ns.Actions:RefreshSettings()
+    w.ns.db.placeNewSpells = true; w.ns.Actions:RefreshSettings()
+    w:Spell(205, "关闭前通知"); w:Fire("SPELLS_CHANGED"); w:Flush()
+    Equal(w.changes, 0)
 end)
 
 Case("full bars report missing space without overwriting actions", function()

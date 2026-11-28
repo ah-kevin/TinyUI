@@ -17,6 +17,12 @@ local priorityNames = {
     ["Hide Tips In Combat"] = "战斗中隐藏提示",
     ["Hide Tips Out Of Combat"] = "非战斗中隐藏提示",
 }
+local suffixes = {
+    {"\nNOTE: Not available in combat.", "\n注意：战斗中不可用。"},
+    {".\nNOTE: Not available in combat.", "\n注意：战斗中不可用。"},
+    {".\nNOTE: Not available in combat. In this case auras are not filtered", "\n注意：战斗中不可用，此时不进行光环过滤。"},
+    {".\nNOTE: Inspecting other players' talents isn't available in Classic Era. Only own talents (available at level 10) will be shown.", "\n注意：经典旧世不支持查看其他玩家天赋，仅显示自己的天赋（10 级解锁）。"},
+}
 local function Translate(value)
     if type(value) ~= "string" then return value end
     if D[value] then return D[value] end
@@ -31,12 +37,6 @@ local function Translate(value)
     if category then return "分类：" .. (D[category] or category) end
     local profile = value:match("^Current Profile: (.*)$")
     if profile then return "当前配置：" .. profile end
-    local suffixes = {
-        {"\nNOTE: Not available in combat.", "\n注意：战斗中不可用。"},
-        {".\nNOTE: Not available in combat.", "\n注意：战斗中不可用。"},
-        {".\nNOTE: Not available in combat. In this case auras are not filtered", "\n注意：战斗中不可用，此时不进行光环过滤。"},
-        {".\nNOTE: Inspecting other players' talents isn't available in Classic Era. Only own talents (available at level 10) will be shown.", "\n注意：经典旧世不支持查看其他玩家天赋，仅显示自己的天赋（10 级解锁）。"},
-    }
     for _, pair in ipairs(suffixes) do
         if value:sub(-#pair[1]) == pair[1] then
             local base = value:sub(1, #value - #pair[1])
@@ -51,8 +51,9 @@ end
 
 local function TranslateOption(option)
     if type(option) ~= "table" then return end
-    if option.label then option.label = Translate(option.label) end
-    if option.tip then option.tip = Translate(option.tip) end
+    local state = wrappedOptions[option]
+    if option.label and (not state or state.label ~= option.label) then option.label = Translate(option.label) end
+    if option.tip and (not state or state.tip ~= option.tip) then option.tip = Translate(option.tip) end
     if type(option.list) == "table" and not translatedLists[option.list] then
         translatedLists[option.list] = true
         local replacements = {}
@@ -68,8 +69,9 @@ local function TranslateOption(option)
             option.list[replacement[2]] = replacement[3]
         end
     end
-    if not wrappedOptions[option] then
-        wrappedOptions[option] = true
+    if not state then
+        state = {}
+        wrappedOptions[option] = state
         if option.type == "TextOnly" and type(option.get) == "function" then
             local get = option.get
             option.get = function(...) return Translate(get(...)) end
@@ -91,6 +93,7 @@ local function TranslateOption(option)
             end
         end
     end
+    state.label, state.tip = option.label, option.tip
 end
 
 local function SetTip(widget, title, description)

@@ -4,18 +4,22 @@ ns.Actions = Actions
 
 local BANK = Enum.SpellBookSpellBank.Player
 local SPELL = Enum.SpellBookItemType.Spell
+local FUTURE_SPELL = Enum.SpellBookItemType.FutureSpell
 local GENERAL = Enum.SpellBookSkillLineIndex.General
 local MAX_SLOTS = 180 -- Forever: normal, bonus, and additional action pages.
 local previous, pending, lastChanges = {}, {}, {}
 local scheduled, initialized, enabled = false, false, false
+local deferred, learnOrder = false, 0
 
 -- Profession spells live in General; pet spells use a separate spell bank.
 -- Native low-rank information avoids depending on localized rank text or spell-ID order.
 local function ReadSpellbook()
-    local families, byID = {}, {}
+    local families, byID, excludedLines = {}, {}, {}
     for lineIndex = 1, C_SpellBook.GetNumSpellBookSkillLines() do
         local line = C_SpellBook.GetSpellBookSkillLineInfo(lineIndex)
-        if line and lineIndex ~= GENERAL and not line.isGuild and not line.shouldHide and not line.offSpecID then
+        if line and (lineIndex == GENERAL or line.isGuild or line.shouldHide or line.offSpecID) then
+            excludedLines[lineIndex] = true
+        elseif line then
             for index = line.itemIndexOffset + 1, line.itemIndexOffset + line.numSpellBookItems do
                 local spell = C_SpellBook.GetSpellBookItemInfo(index, BANK)
                 if spell and spell.itemType == SPELL and spell.spellID and spell.name
@@ -25,11 +29,14 @@ local function ReadSpellbook()
                     if not C_SpellBook.IsSpellBookItemLowRank(index, BANK) then
                         families[key] = spell.spellID
                     end
+                elseif spell and spell.spellID and (spell.isPassive or spell.isOffSpec
+                    or (spell.itemType ~= SPELL and spell.itemType ~= FUTURE_SPELL)) then
+                    byID[spell.spellID] = false
                 end
             end
         end
     end
-    return families, byID
+    return families, byID, excludedLines
 end
 
 local function CursorEmpty()
@@ -101,22 +108,17 @@ local function VisibleSlots()
     return slots
 end
 
-local function HasFamily(name, byID)
-    for slot = 1, MAX_SLOTS do
-        local id = SpellAt(slot)
-        if id and (byID[id] or C_Spell.GetSpellName(id)) == name then return true end
-    end
-    return false
-end
-
-local function Upgrade(families, byID, learned, changes, manual)
+local function ScanBars(families, byID, learned, changes, represented)
+    local manual = learned == nil
     local count = 0
     for slot = 1, MAX_SLOTS do
         local old = SpellAt(slot)
         local name = old and (byID[old] or C_Spell.GetSpellName(old))
         local best = name and families[name]
-        if best and old ~= best and (manual or learned[name])
-            and (manual or not ns.db.preserveLowerRanks or previous[name] == old)
+        if represented and name then represented[name] = true end
+        local notice = learned and learned[name]
+        if best and old ~= best and (manual or (ns.db.upgradeRanks and notice
+            and (not ns.db.preserveLowerRanks or notice.priorRank == old)))
             and PutSpell(slot, best, old) then
             changes[#changes + 1] = { slot = slot, before = old, after = best }
             count = count + 1
@@ -130,42 +132,60 @@ local function SaveChanges(changes)
 end
 
 local function Process()
-    if not enabled or InCombatLockdown() or not CursorEmpty() then return end
-    local families, byID = ReadSpellbook()
+    if not enabled then return end
+    deferred = InCombatLockdown() or not CursorEmpty()
+    if deferred then return end
+    local families, byID, excludedLines = ReadSpellbook()
     local learned = {}
-    for id in pairs(pending) do
+    for id, notice in pairs(pending) do
         local name = byID[id]
-        if name then learned[name] = true end
+        if name and families[name] then
+            -- Several ranks can arrive together. Preserve the baseline of the first learn.
+            if not learned[name] or notice.order < learned[name].order then learned[name] = notice end
+            pending[id] = nil
+        elseif name == false or excludedLines[notice.line] then
+            pending[id] = nil
+        end
+        -- An ID absent from its class line remains pending for the next spellbook event.
     end
-    pending = {}
+    local lastBook = previous
+    if next(families) or not next(pending) then previous = families end
+    if not next(learned) then return end
+    local names = {}
+    for name, notice in pairs(learned) do
+        -- A lower rank from the same batch may already have become the highest visible rank.
+        local priorRank = lastBook[name]
+        if not priorRank or priorRank == families[name] then priorRank = notice.before[name] end
+        notice.priorRank = priorRank
+        if ns.db.placeNewSpells and not priorRank then names[#names + 1] = name end
+    end
+    if not ns.db.upgradeRanks and #names == 0 then return end
     local changes = {}
-    local upgraded = ns.db.upgradeRanks and Upgrade(families, byID, learned, changes, false) or 0
+    local represented = #names > 0 and {} or nil
+    local upgraded = ScanBars(families, byID, learned, changes, represented)
     local placed, missing = 0, {}
-    if ns.db.placeNewSpells then
-        local slots = VisibleSlots()
-        local names = {}
-        for name in pairs(learned) do names[#names + 1] = name end
-        table.sort(names)
-        for _, name in ipairs(names) do
-            -- Only a newly learned spell family is added. A removed old skill stays removed.
-            if not previous[name] and not HasFamily(name, byID) then
-                local destination
-                for _, slot in ipairs(slots) do
-                    if not Protected(slot) and not HasAction(slot) then
-                        destination = slot
-                        break
-                    end
+    local slots, nextSlot = nil, 1
+    table.sort(names)
+    for _, name in ipairs(names) do
+        if not represented[name] then
+            slots = slots or VisibleSlots()
+            local destination
+            while nextSlot <= #slots do
+                local slot = slots[nextSlot]
+                nextSlot = nextSlot + 1
+                if not Protected(slot) and not HasAction(slot) then
+                    destination = slot
+                    break
                 end
-                if destination and PutSpell(destination, families[name], nil) then
-                    changes[#changes + 1] = { slot = destination, after = families[name] }
-                    placed = placed + 1
-                else
-                    missing[#missing + 1] = name
-                end
+            end
+            if destination and PutSpell(destination, families[name], nil) then
+                changes[#changes + 1] = { slot = destination, after = families[name] }
+                placed = placed + 1
+            else
+                missing[#missing + 1] = name
             end
         end
     end
-    previous = families
     SaveChanges(changes)
     if ns.db.messages ~= false then
         if upgraded > 0 then ns.Print(("已将 %d 个动作条技能升到已学最高等级。"):format(upgraded)) end
@@ -196,11 +216,15 @@ function Actions:Initialize()
     frame:SetScript("OnEvent", function(_, event, spellID, skillLineIndex, isGuild)
         if not enabled then return end
         if event == "LEARNED_SPELL_IN_SKILL_LINE" then
-            if not isGuild then pending[spellID] = true end
+            if isGuild or skillLineIndex == GENERAL then return end
+            if not pending[spellID] then
+                learnOrder = learnOrder + 1
+                pending[spellID] = { before = previous, line = skillLineIndex, order = learnOrder }
+            end
             Schedule()
         elseif event == "SPELLS_CHANGED" then
             Schedule()
-        elseif next(pending) and not InCombatLockdown() and CursorEmpty() then
+        elseif deferred and not InCombatLockdown() and CursorEmpty() then
             Schedule()
         end
     end)
@@ -213,6 +237,7 @@ function Actions:RefreshSettings()
     enabled = ns.db.upgradeRanks or ns.db.placeNewSpells
     if not enabled then
         pending = {}
+        deferred = false
     elseif not wasEnabled then
         -- Re-enabling starts from the current book; disabled-time learns aren't backfilled.
         previous = ReadSpellbook()
@@ -228,7 +253,7 @@ function Actions:UpgradeNow()
     if not CursorEmpty() then ns.Print("请先放下鼠标上的物品或技能。"); return false end
     local families, byID = ReadSpellbook()
     local changes = {}
-    local upgraded = Upgrade(families, byID, nil, changes, true)
+    local upgraded = ScanBars(families, byID, nil, changes)
     SaveChanges(changes)
     ns.Print(upgraded > 0 and ("已升级 %d 个技能按钮；受保护槽位保持不变。"):format(upgraded)
         or "没有需要升级的技能按钮（受保护槽位已跳过）。")
