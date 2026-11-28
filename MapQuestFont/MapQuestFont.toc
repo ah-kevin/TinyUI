@@ -1,0 +1,10 @@
+## Interface: 16001
+## Title: 地图任务字号 |cff888888MapQuestFont|r
+## Notes: Adjustable font sizes for the quest list beside the world map.
+## Notes-zhCN: 独立调整世界地图右侧任务列表字号，可保持文字不随地图窗口缩放。
+## Version: 1.1.0
+## OptionalDeps: Leatrix_Maps
+## SavedVariables: MapQuestFontDB
+## Category-zhCN: 界面
+
+MapQuestFont.lua

@@ -1,7 +1,8 @@
 local addonName = ...
 local pages, orderedPages = {}, {}
 local panel, sidebar, content, activePage
-local panelWidth, panelHeight = 840, 630
+local panelWidth, panelHeight = 840, 680
+local windowInset, columnGap = 16, 16
 local api = {}
 TinyUI = api
 
@@ -47,6 +48,14 @@ local function AddSidebarButton(page, index)
     button:SetScript("OnClick", function() api.OpenPage(page.id) end)
 end
 
+local function FitPanel(self)
+    local availableWidth = UIParent:GetWidth() - 2 * windowInset
+    local availableHeight = UIParent:GetHeight() - 2 * windowInset
+    if availableWidth > 0 and availableHeight > 0 then
+        self:SetScale(math.min(1, availableWidth / panelWidth, availableHeight / panelHeight))
+    end
+end
+
 local function BuildPanel()
     panel = CreateFrame("Frame", "TinyUISettingsWindow", UIParent)
     panel:Hide()
@@ -82,8 +91,8 @@ local function BuildPanel()
     close:SetScript("OnClick", api.Close)
 
     sidebar = CreateFrame("Frame", nil, panel)
-    sidebar:SetPoint("TOPLEFT", 14, -74)
-    sidebar:SetPoint("BOTTOMLEFT", 14, 18)
+    sidebar:SetPoint("TOPLEFT", windowInset, -60 - windowInset)
+    sidebar:SetPoint("BOTTOMLEFT", windowInset, windowInset)
     sidebar:SetWidth(178)
     Fill(sidebar, "BACKGROUND", 0.084, 0.094, 0.11, 1)
     local caption = sidebar:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
@@ -95,14 +104,19 @@ local function BuildPanel()
     version:SetText("v" .. C_AddOns.GetAddOnMetadata(addonName, "Version"))
 
     content = CreateFrame("Frame", nil, panel)
-    content:SetPoint("TOPLEFT", 215, -76)
-    content:SetPoint("BOTTOMRIGHT", -20, 26)
+    content:SetPoint("TOPLEFT", sidebar, "TOPRIGHT", columnGap, 0)
+    content:SetPoint("BOTTOMRIGHT", panel, "BOTTOMRIGHT", -windowInset, windowInset)
     for index, page in ipairs(orderedPages) do
         AddSidebarButton(page, index)
     end
     panel:SetScript("OnShow", function(self)
-        self:SetScale(math.min(1, (UIParent:GetWidth() - 20) / panelWidth, (UIParent:GetHeight() - 20) / panelHeight))
+        FitPanel(self)
         if activePage and activePage.refresh then activePage.refresh() end
+    end)
+    panel:RegisterEvent("UI_SCALE_CHANGED")
+    panel:RegisterEvent("DISPLAY_SIZE_CHANGED")
+    panel:SetScript("OnEvent", function(self)
+        if self:IsShown() then FitPanel(self) end
     end)
 end
 
@@ -136,11 +150,14 @@ function api.Close()
     if panel then panel:Hide() end
 end
 
-SLASH_TINYUI1 = "/tinyui"
-SlashCmdList.TINYUI = function()
+function api.Toggle()
     if panel and panel:IsShown() then
         api.Close()
     else
         api.OpenPage(activePage and activePage.id or "overview")
     end
 end
+
+SLASH_TINYUI1 = "/tui"
+SLASH_TINYUI2 = "/tinyui"
+SlashCmdList.TINYUI = api.Toggle

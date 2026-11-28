@@ -1,0 +1,7 @@
+## Interface: 16001
+## Title: EasyMarks Forever 简体中文补丁
+## Notes: 汉化团队与世界标记轮盘的快捷键、操作帮助和状态反馈。
+## Version: 1.0.0
+## Dependencies: EasyMarksForever
+Translations.lua
+Main.lua

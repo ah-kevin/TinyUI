@@ -1,0 +1,8 @@
+## Interface: 16001
+## Title: Experience Forever 简体中文补丁
+## Notes: 汉化 Experience Forever 的设置、经验条和提示。
+## Version: 1.2.0
+## Dependencies: ExperienceForever
+## SavedVariables: ExperienceForeverZhCNMinimapMigrated
+Translations.lua
+Main.lua

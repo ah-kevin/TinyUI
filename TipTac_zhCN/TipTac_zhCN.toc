@@ -1,0 +1,8 @@
+## Interface: 16001
+## Title: TipTac 简体中文补丁
+## Notes: Independent Simplified Chinese settings translation for TipTac Forever.
+## Version: 1.0.0
+## Dependencies: TipTac
+Translations.lua
+StylePreset.lua
+Main.lua

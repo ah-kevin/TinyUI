@@ -1,0 +1,12 @@
+## Interface: 16001
+## Title: TinySkills
+## Title-zhCN: TinySkills 技能助手
+## Notes: Event-driven spell rank upgrades and new spell placement for WoW Forever.
+## Notes-zhCN: 学习后自动升级已有技能，将新主动技能放入动作条空位。
+## Author: bjke
+## Version: 1.0.0
+## SavedVariables: TinySkillsDB
+
+Core.lua
+Actions.lua
+Settings.lua
