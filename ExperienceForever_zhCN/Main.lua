@@ -149,3 +149,5 @@ if type(printMessage) == "function" then
         return printMessage(self, patch.chat[message] or message, ...)
     end
 end
+
+patch.RegisterProfiles(addon, options, registry)
