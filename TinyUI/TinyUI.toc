@@ -1,12 +1,12 @@
 ## Interface: 16001
 ## Title: TinyUI
 ## Title-zhCN: TinyUI 设置中心
-## Notes: Shot timing, a chat channel bar and settings hub for your WoW addons.
-## Notes-zhCN: 配置频道快捷条、攻击计时、TinyPerf、常用插件和简中补丁。
+## Notes: Shot timing, chat channels, trinkets, Summon Hawk timers, Questie tooltips and addon settings.
+## Notes-zhCN: 配置频道快捷条、攻击计时、饰品条、自动换装、召唤雄鹰计时、Questie 任务提示、TinyPerf、常用插件和简中补丁。
 ## Version: 0.12.0
-## OptionalDeps: EasyMarksForever
+## OptionalDeps: EasyMarksForever, Questie
 ## SavedVariables: TinyUIDB
-## SavedVariablesPerCharacter: TinyUIShotWindowDB
+## SavedVariablesPerCharacter: TinyUIHawkDB, TinyUIShotWindowDB
 Core.lua
 Overview.lua
 ChannelBar/Themes.lua
@@ -16,5 +16,9 @@ ShotWindow/Clock.lua
 ShotWindow/Styles.lua
 ShotWindow/Displays.lua
 ShotWindow/Settings.lua
+Trinkets.lua
+Hawk.lua
+Departure.lua
+QuestieTooltip.lua
 EasyMarks.lua
 Minimap.lua

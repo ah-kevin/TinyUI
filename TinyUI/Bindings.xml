@@ -1,0 +1,4 @@
+<Bindings>
+    <Binding name="CLICK TinyUITrinketTop:LeftButton" header="TINYUITRINKETS" />
+    <Binding name="CLICK TinyUITrinketBottom:LeftButton" />
+</Bindings>
