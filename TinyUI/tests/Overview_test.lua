@@ -7,6 +7,11 @@ local function widget(kind, parent)
     return w
 end
 function CreateFrame(kind, _, parent) return widget(kind, parent) end
+function methods:SetCheckedTexture(icon) self.checkedIcon = icon end
+function methods:SetDisabledCheckedTexture(icon) self.inactiveIcon = icon end
+function methods:SetVertexColor(...) self.tint = {...} end
+function methods:SetTexture(file) self.texture = file end
+function methods:SetTexCoord(...) self.uv = {...} end
 function methods:CreateTexture() return widget("Texture", self) end
 function methods:CreateFontString() return widget("FontString", self) end
 function methods:SetText(v)
@@ -43,6 +48,8 @@ function methods:GetStringHeight()
 end
 function methods:SetScript(key, fn) self.scripts[key] = fn end
 function methods:SetEnabled(v) self.enabled = v end
+function methods:IsEnabled() return self.enabled ~= false end
+function methods:IsShown() return self.shown end
 function methods:Hide() self.shown = false end
 function methods:Show() self.shown = true end
 function methods:SetShown(shown) self.shown = shown end
@@ -55,11 +62,12 @@ function methods:HookScript(key, fn)
     end
 end
 for _, key in ipairs({"SetJustifyH", "SetJustifyV", "SetNonSpaceWrap", "SetTextColor",
-    "SetAllPoints", "SetColorTexture", "SetScrollChild", "SetAutoFocus"}) do
+    "SetAllPoints", "SetColorTexture", "SetScrollChild", "SetAutoFocus", "SetAlpha",
+    "SetMotionScriptsWhileDisabled", "SetMouseMotionEnabled", "EnableMouse", "SetBlendMode"}) do
     methods[key] = function() end
 end
 
-local installed, enabled, loaded = {}, {}, {}
+local installed, enabled, loaded, blocked = {}, {}, {}, {}
 local player = "Player-TEST"
 function UnitGUID(unit) assert(unit == "player"); return player end
 Enum = {AddOnEnableState = {None = 0, All = 2}}
@@ -71,7 +79,7 @@ C_AddOns = {
         return enabled[name] and 2 or 0
     end,
     GetAddOnMetadata = function() return "test" end,
-    IsAddOnLoadable = function() return true end,
+    IsAddOnLoadable = function(name) return not blocked[name] end,
 }
 local build, opened, closed
 local pages = {trinkets = true}
@@ -91,6 +99,7 @@ SlashCmdList = {
     Chattynator = function(arg) opened = {"Chattynator", arg} end,
     CHATFOREVER = function(arg) opened = {"ChatForever", arg} end,
 }
+assert(loadfile("Widgets.lua"))("TinyUI", {})
 assert(loadfile("Overview.lua"))("TinyUI")
 
 -- Questie keeps party progress in a separate tooltip. The TinyUI switch only controls the extra one.
@@ -304,13 +313,14 @@ assert(hasText("NytheraFonts", "/nfont"), "known command stays visible while the
 assert(hasText("Dialogue UI", "—") and hasText("Bulk Goods", "—"))
 assert(hasText("TipTac 简体中文补丁", "/tipzh"))
 
-local filter
+local filter, stateFilter
 for _, frame in ipairs(overview.children) do
-    if frame.kind == "Button" then filter = frame end
+    if frame.kind == "Button" and frame.text == "全部分类" then filter = frame end
+    if frame.kind == "Button" and frame.text == "全部状态" then stateFilter = frame end
 end
 assert(filter and filter.text == "全部分类")
 for _, frame in ipairs(widgets) do
-    if frame.kind == "Button" and frame ~= filter then
+    if frame.kind == "Button" and frame ~= filter and frame ~= stateFilter and frame.text ~= "☆" then
         local expectedAction = frame.parent == row("QuestItemCleaner") and "打开面板" or "打开设置"
         assert(frame.text == expectedAction, "the command column must be static text")
     end
@@ -405,4 +415,116 @@ assert(row("TipTac 简体中文补丁").shown and not row("TipTac").shown)
 selectCategory("全部分类")
 assert(row("TipTac 简体中文补丁").shown and row("TipTac").shown and row("Baganator").shown)
 assertLayout()
-print("PASS overview settings, quest tooltip toggle, party progress, command search, categories, CJK layout and scroll extent")
+local function selectState(label)
+    stateFilter.scripts.OnClick(stateFilter)
+    menuOptions[label].activate()
+    assert(menuOptions[label].selected() and stateFilter.text == label)
+end
+
+search:SetText("任务清理")
+assert(row("QuestItemCleaner").shown and not row("Questie").shown)
+search:SetText("背包 整合")
+assert(row("Baganator").shown and not row("Syndicator").shown)
+search:SetText("仇恨表")
+assert(row("ThreatClassic2").shown and not row("DBM").shown)
+installed.ShadowedUnitFrames, loaded.ShadowedUnitFrames, enabled.ShadowedUnitFrames = true, true, true
+search:SetText("目标头像")
+assert(row("Shadowed Unit Frames").shown)
+search:SetText("聊天增强")
+enabled.Chattynator = true
+refresh()
+assert(row("Chattynator").shown and not row("ChatForever").shown)
+search:SetText("")
+
+loaded.OpenMap = nil
+loaded.BlizzMove, blocked.BlizzMove = nil, true
+selectState("已启用")
+assert(row("Questie").shown and row("OpenMap").shown and not row("DBM").shown)
+assert(not row("TinyUI 饰品条").shown)
+selectState("已禁用")
+assert(row("DBM").shown and not row("Questie").shown and not row("TinyUI 饰品条").shown)
+selectState("未加载")
+assert(row("DBM").shown and row("OpenMap").shown and row("BlizzMove").shown and not row("Questie").shown)
+assert(not row("TipTac").shown, "uninstalled add-ons do not match installed status filters")
+local disabledButton = settingsButton("DBM")
+disabledButton.scripts.OnEnter(disabledButton)
+assert(GameTooltip.text == "此插件在当前角色已禁用")
+disabledButton.scripts.OnLeave(disabledButton)
+selectState("全部状态")
+selectCategory("任务与地图")
+selectState("未加载")
+assert(row("OpenMap").shown and not row("BlizzMove").shown)
+selectState("全部状态")
+selectCategory("全部分类")
+
+local function favorite(title)
+    for _, child in ipairs(assert(row(title)).children) do
+        if child.kind == "Button" and (child.text == "☆" or child.text == "★") then return child end
+    end
+end
+local function countSummary(frame)
+    for _, child in ipairs(frame.children) do
+        if child.kind == "FontString" and child.text and child.text:find("个独立插件", 1, true) then
+            return child.text
+        end
+    end
+end
+local trinkets, bag = assert(row("TinyUI 饰品条")), assert(row("Baganator"))
+local beforeFavorites = assert(countSummary(overview))
+assert(beforeFavorites:find("4 项内置功能", 1, true))
+scroll:SetVerticalScroll(320)
+local trinketsFavorite, bagFavorite = assert(favorite("TinyUI 饰品条")), assert(favorite("Baganator"))
+trinketsFavorite.scripts.OnClick(trinketsFavorite)
+bagFavorite.scripts.OnClick(bagFavorite)
+assert(TinyUIDB.favorites["page:trinkets"] and TinyUIDB.favorites["addon:Baganator"])
+assert(trinketsFavorite.text == "★" and bagFavorite.text == "★")
+assert(findText(list, "常用").shown)
+assert(scroll.scrollPosition == 0 and countSummary(overview) == beforeFavorites)
+assert(trinkets.points.TOPLEFT[4] > findText(list, "战斗与团队").points.TOPLEFT[4])
+assert(bag.points.TOPLEFT[4] > findText(list, "战斗与团队").points.TOPLEFT[4])
+assert(row("TinyUI 饰品条") == trinkets and row("Baganator") == bag)
+local function labeledRow(listFrame, label)
+    for _, candidate in ipairs(listFrame.children) do
+        if candidate.kind == "Frame" and findText(candidate, label) then return candidate end
+    end
+end
+local rebuilt = widget("Frame")
+build(rebuilt)()
+local rebuiltList
+for _, child in ipairs(rebuilt.children) do
+    if child.kind == "ScrollFrame" then rebuiltList = child.children[1] end
+end
+local rebuiltBag = assert(labeledRow(rebuiltList, "Baganator"))
+assert(rebuiltBag.points.TOPLEFT[4] > findText(rebuiltList, "战斗与团队").points.TOPLEFT[4])
+assert(countSummary(rebuilt) == beforeFavorites)
+search:SetText("饰品")
+assert(trinkets.shown and not bag.shown and findText(list, "常用").shown)
+search:SetText("")
+selectCategory("背包与交易")
+assert(bag.shown and not trinkets.shown)
+selectCategory("全部分类")
+trinketsFavorite.scripts.OnClick(trinketsFavorite)
+bagFavorite.scripts.OnClick(bagFavorite)
+assert(not TinyUIDB.favorites["page:trinkets"] and not TinyUIDB.favorites["addon:Baganator"])
+assert(not findText(list, "常用").shown and bagFavorite.text == "☆")
+
+pages.minimap, pages.general, pages.skills, pages.tinyperf = true, true, true, true
+installed.TinySkills, loaded.TinySkills, enabled.TinySkills = true, true, true
+installed.TinyPerf, loaded.TinyPerf, enabled.TinyPerf = true, true, true
+SlashCmdList.TINYSKILLS = function(arg) opened = {"TinySkills", arg} end
+SlashCmdList.TINYPERF = function(arg) opened = {"TinyPerf", arg} end
+refresh()
+for _, spec in ipairs({
+    {"小地图按钮", "minimap"}, {"通用设置", "general"}, {"TinySkills", "skills"}, {"TinyPerf", "tinyperf"}
+}) do
+    closed = false
+    click(spec[1])
+    assert(not closed and opened[1] == "TinyUI" and opened[2] == spec[2])
+end
+pages.skills, pages.tinyperf = nil, nil
+click("TinySkills")
+assert(closed and opened[1] == "TinySkills" and opened[2] == "")
+click("TinyPerf")
+assert(closed and opened[1] == "TinyPerf" and opened[2] == "")
+
+print("PASS overview settings, Questie toggle, alias search, categories, statuses, favorites, CJK layout and scroll extent")

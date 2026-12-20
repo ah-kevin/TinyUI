@@ -1,6 +1,6 @@
-local rowInset, innerPadding = 4, 13
+local innerPadding = 13
 local rowGap, columnGap = 5, 18
-local rowPaddingY, scrollInset = 8, 23
+local rowPaddingY, scrollInset = 8, 32
 
 local function openChattynator(_, command)
     TinyUI.Close()
@@ -25,15 +25,15 @@ end
 
 local categories = {
     { title = "战斗与团队", entries = {
-        { name = "TinyUI", slash = "/tui", title = "TinyUI 饰品条", detail = "上方和下方饰品的使用与冷却", page = "trinkets" },
+        { name = "TinyUI", slash = "/tui", title = "TinyUI 饰品条", detail = "饰品预选、骑乘和游泳换装", page = "trinkets" },
         { name = "ShadowedUnitFrames", slash = "/suf", title = "Shadowed Unit Frames", detail = "玩家、目标和宠物框体", command = "SHADOWEDUF" },
         { name = "Grid2", slash = "/grid2", title = "Grid2", detail = "小队与团队框体", command = "ACECONSOLE_GRID2" },
         { name = "Platynator", slash = "/platynator", title = "Platynator", detail = "姓名板", command = "Platynator" },
-        { name = "TinyUI", slash = "/shotwin", title = "攻击计时", detail = "自动射击、魔杖停步提醒与计时条外观", page = "shotwindow" },
+        { name = "TinyUI", slash = "/shotwin", title = "攻击计时", detail = "自动射击与魔杖停步提醒", page = "shotwindow" },
         { name = "TinyUI", slash = "/hawk", title = "召唤雄鹰计时", detail = "猎人双鹰倒计时与技能冷却", page = "hawk" },
         { name = "GoodRange", slash = "/grange", title = "Good Range", detail = "目标距离、姓名板标尺与技能范围", command = "GOODRANGE" },
         { name = "EasyMarksForever", slash = "/emf", title = "EasyMarks Forever", detail = "团队目标标记与世界标记轮盘", page = "easymarks" },
-        { name = "TinySkills", slash = "/tinyskills", title = "TinySkills", detail = "技能与动作条管理", command = "TINYSKILLS" },
+        { name = "TinySkills", slash = "/tinyskills", title = "TinySkills", detail = "技能与动作条管理", page = "skills", command = "TINYSKILLS" },
         { name = "ThreatClassic2", slash = "/tc2", title = "ThreatClassic2", detail = "仇恨排名和 OT 警报",
             command = "TC2_SLASHCMD", installedOnly = true },
         { name = "DBM-Core", slash = "/dbm", title = "DBM", detail = "首领技能提醒和倒计时",
@@ -46,6 +46,7 @@ local categories = {
             installedOnly = true, dialog = "ProcDocOptionsFrame" },
     } },
     { title = "任务与地图", entries = {
+        { name = "TinyUI", title = "小地图按钮", detail = "整理小地图周围的插件按钮", page = "minimap" },
         { name = "ExperienceForever", slash = "/ef", title = "Experience Forever", detail = "经验条与升级统计", command = "ACECONSOLE_EF" },
         { name = "BasicMinimap", slash = "/bmm", title = "BasicMinimap", detail = "小地图尺寸、布局和按钮", command = "BASICMINIMAP", installedOnly = true },
         { name = "DungeonMaps", slash = "/dmaps", title = "Dungeon Maps", detail = "副本地图、首领和路线",
@@ -68,6 +69,7 @@ local categories = {
             resolve = function() return WaypointUIAPI and WaypointUIAPI.OpenSettingsUI end },
     } },
     { title = "界面与聊天", entries = {
+        { name = "TinyUI", title = "通用设置", detail = "设置窗口和通用选项", page = "general" },
         { name = "TinyUI", slash = "/qch", title = "频道快捷条", detail = "聊天频道切换与外观", page = "channels" },
         { name = "Chattynator", slash = "/chatty", title = "Chattynator", detail = "主聊天窗口、标签与外观", command = "Chattynator", activeOnly = true,
             openSettings = openChattynator },
@@ -102,25 +104,67 @@ local categories = {
 
 local statuses = {
     missing = { label = "未安装", r = 0.64, g = 0.67, b = 0.72 },
-    disabled = { label = "未启用", r = 0.91, g = 0.72, b = 0.42 },
+    disabled = { label = "已禁用", r = 0.91, g = 0.72, b = 0.42 },
     unavailable = { label = "无法加载", r = 0.94, g = 0.56, b = 0.52 },
     ready = { label = "未加载", r = 0.79, g = 0.83, b = 0.89 },
     loaded = { label = "已加载", r = 0.53, g = 0.83, b = 0.67 },
 }
 
 local function getAddonStatus(name, character)
-    if not C_AddOns.DoesAddOnExist(name) then return statuses.missing, "—" end
+    if not C_AddOns.DoesAddOnExist(name) then return statuses.missing, "—", false, false end
 
     local version = C_AddOns.GetAddOnMetadata(name, "Version") or "—"
     local _, loaded = C_AddOns.IsAddOnLoaded(name)
-    if loaded then return statuses.loaded, version end
-    if C_AddOns.GetAddOnEnableState(name, character) == Enum.AddOnEnableState.None then
-        return statuses.disabled, version
-    end
+    local enabled = C_AddOns.GetAddOnEnableState(name, character) > Enum.AddOnEnableState.None
+    if not enabled then return statuses.disabled, version, false, loaded end
+    if loaded then return statuses.loaded, version, true, true end
     if not C_AddOns.IsAddOnLoadable(name, character, true) then
-        return statuses.unavailable, version
+        return statuses.unavailable, version, true, false
     end
-    return statuses.ready, version
+    return statuses.ready, version, true, false
+end
+
+local statusFilters = {
+    { label = "全部状态" },
+    { label = "已启用", matches = function(enabled) return enabled end },
+    { label = "已禁用", matches = function(enabled) return not enabled end },
+    { label = "未加载", matches = function(_, loaded) return not loaded end },
+}
+local builtinStatus = { label = "内置功能", r = 0.63, g = 0.82, b = 0.78 }
+local unavailableReasons = {
+    [statuses.missing] = "尚未安装此插件",
+    [statuses.disabled] = "此插件在当前角色已禁用",
+    [statuses.unavailable] = "此插件当前无法加载，请在游戏插件列表中查看原因",
+    [statuses.ready] = "此插件尚未加载",
+}
+
+local aliases = {
+    ShadowedUnitFrames = "SUF 头像 玩家头像 目标头像 宠物头像 单位框架",
+    Grid2 = "团队框架 小队框架 治疗框体",
+    ThreatClassic2 = "仇恨 仇恨监控 仇恨表 仇恨统计",
+    Chattynator = "聊天 聊天框 聊天栏 聊天增强",
+    ChatForever = "聊天 私聊 悄悄话 密聊",
+    Baganator = "背包 背包整合 包裹 仓库 银行",
+    Syndicator = "背包记录 物品查询 仓库",
+    QuestItemCleaner = "任务清理 清理任务物品 清理任务道具 废弃任务物品",
+    Questie = "任务助手 任务提示 任务地点",
+    TinyPerf = "性能 FPS 网络延迟 时钟",
+    TinySkills = "技能条 技能栏 快捷栏 动作条",
+}
+
+local function favoriteKey(spec)
+    return spec.name == "TinyUI" and ("page:" .. spec.page) or ("addon:" .. spec.name)
+end
+
+local function isFavorite(spec)
+    local saved = TinyUIDB and TinyUIDB.favorites
+    return type(saved) == "table" and saved[favoriteKey(spec)] == true
+end
+
+local function toggleFavorite(spec)
+    TinyUIDB = TinyUIDB or {}
+    if type(TinyUIDB.favorites) ~= "table" then TinyUIDB.favorites = {} end
+    TinyUIDB.favorites[favoriteKey(spec)] = not isFavorite(spec) and true or nil
 end
 
 local function currentCharacter()
@@ -166,34 +210,6 @@ local function displayedCommand(spec)
     return spec.argument and (spec.slash .. " " .. spec.argument) or spec.slash
 end
 
-local function makeSettingsButton(row, spec)
-    local button = CreateFrame("Button", nil, row)
-    local background = button:CreateTexture(nil, "BACKGROUND")
-    background:SetAllPoints()
-    local glow = button:CreateTexture(nil, "HIGHLIGHT")
-    glow:SetAllPoints()
-    glow:SetColorTexture(0.48, 0.81, 0.77, 0.20)
-    local label = button:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    label:SetPoint("CENTER")
-    button:SetFontString(label)
-    button:SetText(spec.action or "打开设置")
-    button.label = label
-    button:SetScript("OnClick", function(self) openSettings(spec, self) end)
-    button.UpdateAvailability = function(self, enabled)
-        if self.available == enabled then return end
-        self.available = enabled
-        self:SetEnabled(enabled)
-        if enabled then
-            background:SetColorTexture(0.113, 0.287, 0.289, 1)
-            label:SetTextColor(0.86, 0.98, 0.95)
-        else
-            background:SetColorTexture(0.091, 0.13, 0.15, 1)
-            label:SetTextColor(0.48, 0.59, 0.63)
-        end
-    end
-    return button
-end
-
 local function textField(parent, text, font, r, g, b)
     local label = parent:CreateFontString(nil, "ARTWORK", font)
     label:SetJustifyH("LEFT")
@@ -205,12 +221,13 @@ local function textField(parent, text, font, r, g, b)
     return label
 end
 
-local function makeRow(parent, spec)
+local function makeRow(parent, spec, refresh)
+    local ui = TinyUI.UI
     local frame = CreateFrame("Frame", nil, parent)
 
     local background = frame:CreateTexture(nil, "BACKGROUND")
     background:SetAllPoints()
-    background:SetColorTexture(0.069, 0.122, 0.140, 1)
+    background:SetColorTexture(0.063, 0.101, 0.128, 1)
     local indicator = frame:CreateTexture(nil, "ARTWORK")
     indicator:SetPoint("TOPLEFT", 0, -9)
     indicator:SetPoint("BOTTOMLEFT", 0, 9)
@@ -225,56 +242,92 @@ local function makeRow(parent, spec)
         command and 0.55 or 0.48, command and 0.87 or 0.61, command and 0.84 or 0.65)
 
     local settingsButton
-    if spec.command or spec.page or spec.resolve then settingsButton = makeSettingsButton(frame, spec) end
+    if spec.command or spec.page or spec.resolve then
+        settingsButton = ui.Button(frame, spec.action or "打开设置", 0, 0, 80, function(self)
+            openSettings(spec, self)
+        end)
+    end
+    local favorite = ui.Button(frame, "☆", 0, 0, 32, function(self)
+        if GameTooltip:IsOwned(self) then GameTooltip:Hide() end
+        toggleFavorite(spec)
+        refresh(isFavorite(spec))
+    end)
+    favorite:HookScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+        GameTooltip:SetText(isFavorite(spec) and "取消置顶" or "添加到常用")
+        GameTooltip:Show()
+    end)
+    favorite:HookScript("OnLeave", function(self)
+        if GameTooltip:IsOwned(self) then GameTooltip:Hide() end
+    end)
     local toggle
     if spec.toggleLabel and TinyUI.CreateQuestieTooltipToggle then
         toggle = TinyUI.CreateQuestieTooltipToggle(frame, spec.toggleLabel)
         toggle:SetPoint("BOTTOMLEFT", frame, "BOTTOMLEFT", innerPadding - 3, rowPaddingY - 2)
     end
     return { frame = frame, indicator = indicator, name = name, detail = detail, status = status, toggle = toggle,
-        version = version, slash = slash, settingsButton = settingsButton }
+        version = version, slash = slash, settingsButton = settingsButton, favorite = favorite }
 end
 
 local function matches(spec, query)
     if query == "" then return true end
-    return (spec.name .. " " .. spec.title .. " " .. spec.detail .. " " .. (spec.toggleLabel or "") .. " " .. (displayedCommand(spec) or ""))
-        :lower():find(query, 1, true) ~= nil
+    local searchText = table.concat({ spec.name, spec.title, spec.detail, spec.toggleLabel or "",
+        displayedCommand(spec) or "", aliases[spec.name] or "" }, " "):lower()
+    for word in query:gmatch("%S+") do
+        if not searchText:find(word, 1, true) then return false end
+    end
+    return true
 end
 
-local function updateRows(list, specs, rows, character, query, included)
-    local visible = {}
-    for _, spec in ipairs(specs) do
-        -- Built-in pages share the TinyUI addon name, but each needs its own row.
+local function rowStatus(spec, character, state)
+    if spec.name == "TinyUI" then
+        if not state.matches and TinyUI.HasPage(spec.page) then return builtinStatus, "", true end
+        return
+    end
+    local status, version, enabled, loaded = getAddonStatus(spec.name, character)
+    local active = usable(spec, loaded, character)
+    if spec.activeOnly and not active then return end
+    if spec.installedOnly and status == statuses.missing then return end
+    if state.matches and (status == statuses.missing or not state.matches(enabled, loaded)) then return end
+    return status, version, active, loaded
+end
+
+local function updateRows(list, section, favorites, rows, view, totals, refresh)
+    local category = section.category
+    section.rows = {}
+    for _, spec in ipairs(category.entries) do
         local row = rows[spec]
-        local status, version
-        if included and (spec.name ~= "TinyUI" or TinyUI.HasPage(spec.page)) and matches(spec, query) then
-            status, version = getAddonStatus(spec.name, character)
+        local status, version, active, loaded
+        if (not view.category or view.category == category) and matches(spec, view.query) then
+            status, version, active, loaded = rowStatus(spec, view.character, view.state)
         end
-        local active = usable(spec, status == statuses.loaded, character)
-        if not status or (spec.activeOnly and not active) or (spec.installedOnly and status == statuses.missing) then
-            if row then row.frame:Hide() end
-        else
+        if status then
             if not row then
-                row = makeRow(list, spec)
+                row = makeRow(list, spec, refresh)
                 rows[spec] = row
             end
+            local favorite = isFavorite(spec)
             row.frame:Show()
             row.version:SetText(version)
-            row.status:SetText(status.label)
+            row.status:SetText(status == statuses.disabled and loaded and "已禁用（待重载）" or status.label)
             row.status:SetTextColor(status.r, status.g, status.b)
-            row.indicator:SetColorTexture(status.r, status.g, status.b, 0.9)
+            row.indicator:SetColorTexture(status.r, status.g, status.b, 0.8)
+            row.favorite:SetText(favorite and "★" or "☆")
+            row.favorite:SetSelected(favorite)
             if row.settingsButton then
                 local available = (spec.page and TinyUI.HasPage(spec.page)) or settingsCommand(spec) ~= nil
-                row.settingsButton:UpdateAvailability(active and available or false)
+                local reason = not active and unavailableReasons[status] or "当前没有可用的设置入口"
+                row.settingsButton:SetAvailable(active and available or false, reason)
             end
-            visible[#visible + 1] = row
+            local destination = favorite and favorites.rows or section.rows
+            destination[#destination + 1] = row
+            local kind = spec.name == "TinyUI" and "pages" or (category.locale and "patches" or "addons")
+            totals[kind] = totals[kind] + 1
+        elseif row then
+            row.frame:Hide()
         end
     end
-    return visible
-end
-
-local function textWidth(label)
-    return math.ceil(label:GetUnboundedStringWidth() or 0)
+    section.label:SetShown(#section.rows > 0)
 end
 
 local function placeText(label, parent, x, y, width)
@@ -285,21 +338,11 @@ local function placeText(label, parent, x, y, width)
     return math.ceil(label:GetStringHeight() or 0)
 end
 
-local function columnsFor(width, headings, sections)
-    local metadataWidth = math.max(98, textWidth(headings.metadata))
-    local commandWidth = math.max(116, textWidth(headings.command))
-    local actionWidth = 80
-    for _, section in ipairs(sections) do
-        for _, row in ipairs(section.rows) do
-            metadataWidth = math.max(metadataWidth, textWidth(row.status), math.min(138, textWidth(row.version)))
-            commandWidth = math.max(commandWidth, textWidth(row.slash))
-            if row.settingsButton then actionWidth = math.max(actionWidth, textWidth(row.settingsButton.label) + 18) end
-        end
-    end
+local function columnsFor(width)
     local available = width - 2 * innerPadding - 3 * columnGap
-    metadataWidth = math.min(metadataWidth, math.floor(available * 0.25))
-    commandWidth = math.min(commandWidth, math.floor(available * 0.29))
-    actionWidth = math.min(actionWidth, math.floor(available * 0.22))
+    local metadataWidth = math.min(116, math.floor(available * 0.25))
+    local commandWidth = math.min(120, math.floor(available * 0.29))
+    local actionWidth = width >= 560 and 120 or 80
     local infoWidth = available - metadataWidth - commandWidth - actionWidth
     local metadataX = innerPadding + infoWidth + columnGap
     local commandX = metadataX + metadataWidth + columnGap
@@ -314,7 +357,8 @@ end
 local function layoutRows(list, rows, columns, width, y)
     for _, row in ipairs(rows) do
         local frame = row.frame
-        frame:SetPoint("TOPLEFT", list, "TOPLEFT", rowInset, -y)
+        frame:ClearAllPoints()
+        frame:SetPoint("TOPLEFT", list, "TOPLEFT", 0, -y)
         frame:SetWidth(width)
         local info, metadata, command, action = columns.info, columns.metadata, columns.command, columns.action
         local textY = rowPaddingY
@@ -322,15 +366,25 @@ local function layoutRows(list, rows, columns, width, y)
         local detailHeight = placeText(row.detail, frame, info.x, textY + nameHeight + 3, info.width)
         local statusHeight = placeText(row.status, frame, metadata.x, textY, metadata.width)
         local versionHeight = placeText(row.version, frame, metadata.x, textY + statusHeight + 3, metadata.width)
+        local metadataHeight = versionHeight == 0 and statusHeight or (statusHeight + versionHeight + 3)
         local slashHeight = placeText(row.slash, frame, command.x, textY, command.width)
         local button = row.settingsButton
-        local buttonHeight = button and math.max(25, math.ceil(button.label:GetStringHeight() or 0) + 8) or 0
+        local buttonHeight = 28
+        local favoriteWidth, favoriteX, favoriteY = 32, action.x + action.width - 32, textY
         if button then
-            button:SetSize(action.width, buttonHeight)
+            local inline = action.width >= 120
+            button:SetWidth(inline and (action.width - favoriteWidth - 6) or action.width)
+            button:ClearAllPoints()
             button:SetPoint("TOPLEFT", frame, "TOPLEFT", action.x, -textY)
+            if not inline then
+                favoriteY = textY + buttonHeight + 4
+                buttonHeight = buttonHeight + 32
+            end
         end
+        row.favorite:ClearAllPoints()
+        row.favorite:SetPoint("TOPLEFT", frame, "TOPLEFT", favoriteX, -favoriteY)
         local height = 2 * rowPaddingY + math.max(nameHeight + detailHeight + 3,
-            statusHeight + versionHeight + 3, slashHeight, buttonHeight)
+            metadataHeight, slashHeight, buttonHeight)
         if row.toggle then height = height + row.toggle:GetHeight() + 3 end
         frame:SetHeight(height)
         y = y + height + rowGap
@@ -339,74 +393,55 @@ local function layoutRows(list, rows, columns, width, y)
 end
 
 TinyUI.RegisterPage("overview", "插件总览", function(parent)
-    local title = textField(parent, "插件总览", "GameFontNormalLarge", 0.87, 0.97, 0.96)
-    title:SetPoint("TOPLEFT", innerPadding, -10)
-
-    local summary = textField(parent, "", "GameFontHighlightSmall", 0.64, 0.76, 0.80)
-    summary:SetPoint("TOPLEFT", title, "BOTTOMLEFT", 0, -7)
+    local ui = TinyUI.UI
+    local summary = ui.Header(parent, "插件总览", "收藏跨角色共享", "")
+    local filter = ui.Button(parent, "全部分类", 12, 74, 118)
+    local stateFilter = ui.Button(parent, "全部状态", 138, 74, 112)
+    for _, button in ipairs({filter, stateFilter}) do
+        local arrow = ui.Label(button, "▾", 0, 0, nil, "muted")
+        arrow:ClearAllPoints()
+        arrow:SetPoint("RIGHT", button, "RIGHT", -9, 0)
+    end
 
     local search = CreateFrame("EditBox", nil, parent, "SearchBoxTemplate")
-    search:SetPoint("TOPRIGHT", -scrollInset, -13)
-    search:SetSize(182, 25)
+    search:SetPoint("TOPLEFT", parent, "TOPLEFT", 270, -76)
+    search:SetPoint("TOPRIGHT", parent, "TOPRIGHT", -12, -76)
+    search:SetHeight(24)
     search:SetAutoFocus(false)
-    if search.Instructions then search.Instructions:SetText("搜索插件") end
+    if search.Instructions then search.Instructions:SetText("搜索插件、中文名称或聊天命令") end
 
-    local filter = CreateFrame("Button", nil, parent)
-    filter:SetPoint("RIGHT", search, "LEFT", -10, 0)
-    filter:SetSize(122, 25)
-    local filterBackground = filter:CreateTexture(nil, "BACKGROUND")
-    filterBackground:SetAllPoints()
-    filterBackground:SetColorTexture(0.105, 0.204, 0.219, 1)
-    local filterHighlight = filter:CreateTexture(nil, "HIGHLIGHT")
-    filterHighlight:SetAllPoints()
-    filterHighlight:SetColorTexture(0.44, 0.73, 0.71, 0.21)
-    local filterLabel = textField(filter, "全部分类", "GameFontHighlightSmall", 0.86, 0.95, 0.94)
-    filterLabel:SetPoint("LEFT", 10, 0)
-    filterLabel:SetPoint("RIGHT", -20, 0)
-    filterLabel:SetWordWrap(false)
-    filter:SetFontString(filterLabel)
-    filter:SetText("全部分类")
-    local arrow = filter:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
-    arrow:SetPoint("RIGHT", -7, 0)
-    arrow:SetTextColor(0.63, 0.84, 0.82)
-    arrow:SetText("▾")
-
-    local header = CreateFrame("Frame", nil, parent)
-    header:SetPoint("TOPLEFT", rowInset, -63)
-    header:SetPoint("TOPRIGHT", -scrollInset - rowInset, -63)
-    header:SetHeight(24)
-    local headerSurface = header:CreateTexture(nil, "BACKGROUND")
-    headerSurface:SetAllPoints()
-    headerSurface:SetColorTexture(0.090, 0.170, 0.185, 1)
+    local header = ui.Panel(parent, 12, 112, 660, 28)
+    header:SetPoint("TOPRIGHT", parent, "TOPRIGHT", -scrollInset, -112)
     local headings = {
         info = textField(header, "插件与功能", "GameFontHighlightSmall", 0.69, 0.84, 0.84),
         metadata = textField(header, "状态 / 版本", "GameFontHighlightSmall", 0.69, 0.84, 0.84),
         command = textField(header, "聊天命令", "GameFontHighlightSmall", 0.69, 0.84, 0.84),
+        action = textField(header, "操作", "GameFontHighlightSmall", 0.69, 0.84, 0.84),
     }
 
     local scroll = CreateFrame("ScrollFrame", nil, parent, "UIPanelScrollFrameTemplate")
-    scroll:SetPoint("TOPLEFT", header, "BOTTOMLEFT", -rowInset, -7)
+    scroll:SetPoint("TOPLEFT", header, "BOTTOMLEFT", 0, -7)
     scroll:SetPoint("BOTTOMRIGHT", -scrollInset, 12)
     local list = CreateFrame("Frame", nil, scroll)
     list:SetSize(math.max(1, scroll:GetWidth()), 1)
     scroll:SetScrollChild(list)
 
     local empty = textField(list, "没有匹配的插件", "GameFontHighlight", 0.69, 0.80, 0.83)
-    local rows, sections = {}, {}
+    local favorites = { label = ui.Label(list, "常用", 0, 0, nil, "accent"), rows = {} }
+    local rows, sections = {}, {favorites}
     for _, category in ipairs(categories) do
         local label = textField(list, category.title, "GameFontNormal", 0.62, 0.85, 0.82)
         sections[#sections + 1] = { category = category, label = label, rows = {} }
     end
 
-    local selectedCategory
+    local view = { state = statusFilters[1] }
     local viewportWidth
     local function relayout()
         local width = scroll:GetWidth()
-        local rowWidth = width - 2 * rowInset
-        if rowWidth < 100 then return end
+        if width < 270 then return end
         viewportWidth = width
         list:SetWidth(width)
-        local columns = columnsFor(rowWidth, headings, sections)
+        local columns = columnsFor(width)
         local headerHeight = 0
         for name, label in pairs(headings) do
             local column = columns[name]
@@ -417,51 +452,62 @@ TinyUI.RegisterPage("overview", "插件总览", function(parent)
         for _, section in ipairs(sections) do
             if #section.rows > 0 then
                 if y > 0 then y = y + 10 end
-                y = y + placeText(section.label, list, rowInset + innerPadding, y, rowWidth - 2 * innerPadding) + 7
-                y = layoutRows(list, section.rows, columns, rowWidth, y)
+                y = y + placeText(section.label, list, innerPadding, y, width - 2 * innerPadding) + 7
+                y = layoutRows(list, section.rows, columns, width, y)
             end
         end
-        if y == 0 then placeText(empty, list, rowInset + innerPadding, 12, rowWidth - 2 * innerPadding) end
+        if y == 0 then placeText(empty, list, innerPadding, 12, width - 2 * innerPadding) end
         list:SetHeight(math.max(60, y + 4))
     end
 
-    local function refresh()
-        local character = currentCharacter()
-        local query = (search:GetText() or ""):lower():match("^%s*(.-)%s*$")
-        local addons, companions = 0, 0
+    local function refresh(revealFavorite)
+        if revealFavorite then scroll:SetVerticalScroll(0) end
+        view.character = currentCharacter()
+        view.query = (search:GetText() or ""):lower():match("^%s*(.-)%s*$")
+        local totals = { pages = 0, addons = 0, patches = 0 }
+        favorites.rows = {}
         for _, section in ipairs(sections) do
-            local category = section.category
-            local included = not selectedCategory or selectedCategory == category
-            section.rows = updateRows(list, category.entries, rows, character, query, included)
-            local count = #section.rows
-            section.label:SetShown(count > 0)
-            if category.locale then companions = companions + count else addons = addons + count end
+            if section.category then updateRows(list, section, favorites, rows, view, totals, refresh) end
         end
-        empty:SetText(selectedCategory and "此分类没有匹配的插件" or "没有匹配的插件")
-        empty:SetShown(addons + companions == 0)
-        summary:SetText(("%d 个插件 · %d 个简中补丁"):format(addons, companions))
+        favorites.label:SetShown(#favorites.rows > 0)
+        empty:SetText(view.category and "此分类没有匹配的插件" or "没有匹配的插件")
+        empty:SetShown(totals.pages + totals.addons + totals.patches == 0)
+        summary:SetText(("%d 项内置功能 · %d 个独立插件 · %d 个简中补丁"):format(totals.pages, totals.addons, totals.patches))
         relayout()
     end
+
+    local function refreshFromTop()
+        scroll:SetVerticalScroll(0)
+        refresh()
+    end
+
     scroll:HookScript("OnSizeChanged", function(_, width)
         if width ~= viewportWidth then relayout() end
     end)
     filter:SetScript("OnClick", function(owner)
         MenuUtil.CreateContextMenu(owner, function(_, menu)
             local function addOption(title, category)
-                menu:CreateRadio(title, function() return selectedCategory == category end, function()
-                    selectedCategory = category
+                menu:CreateRadio(title, function() return view.category == category end, function()
+                    view.category = category
                     filter:SetText(title)
-                    scroll:SetVerticalScroll(0)
-                    refresh()
+                    refreshFromTop()
                 end)
             end
             addOption("全部分类", nil)
             for _, category in ipairs(categories) do addOption(category.title, category) end
         end)
     end)
-    search:HookScript("OnTextChanged", function()
-        scroll:SetVerticalScroll(0)
-        refresh()
+    stateFilter:SetScript("OnClick", function(owner)
+        MenuUtil.CreateContextMenu(owner, function(_, menu)
+            for _, state in ipairs(statusFilters) do
+                menu:CreateRadio(state.label, function() return view.state == state end, function()
+                    view.state = state
+                    stateFilter:SetText(state.label)
+                    refreshFromTop()
+                end)
+            end
+        end)
     end)
+    search:HookScript("OnTextChanged", refreshFromTop)
     return refresh
 end)

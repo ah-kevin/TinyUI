@@ -4,7 +4,8 @@
 ## Notes: Event-driven spell rank upgrades and new spell placement for WoW Forever.
 ## Notes-zhCN: 学习后自动升级已有技能，将新主动技能放入动作条空位。
 ## Author: bjke
-## Version: 1.0.1
+## Version: 1.1.0
+## OptionalDeps: TinyUI
 ## SavedVariables: TinySkillsDB
 
 Core.lua

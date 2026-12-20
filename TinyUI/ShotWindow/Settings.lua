@@ -2,8 +2,7 @@
 -- share the renderer, but the preview never changes the live swing state.
 local _, private = ...
 local ns = private.ShotWindow
-local WIDTH, HEIGHT = 672, 578
-local LEFT, RIGHT = 10, 350
+local LEFT, RIGHT = 14, 350
 local styles = { "blizzard", "tiny", "dark" }
 local styleNames = { blizzard = "暴雪原生", tiny = "TinyUI 极简", dark = "深色" }
 local function Print(text)
@@ -73,59 +72,10 @@ function ns.Command(input)
     ns.ApplySettings()
 end
 
-local function Label(parent, text, x, y, font, width)
-    local line = parent:CreateFontString(nil, "ARTWORK", font or "GameFontHighlight")
-    line:SetPoint("TOPLEFT", x, -y)
-    line:SetJustifyH("LEFT")
-    if width then line:SetWidth(width) end
-    line:SetText(text)
-    return line
-end
-
-local function Fill(parent, layer, r, g, b, a)
-    local region = parent:CreateTexture(nil, layer)
-    region:SetAllPoints()
-    region:SetColorTexture(r, g, b, a)
-    return region
-end
-
-local function Button(parent, text, x, y, width, click)
-    local button = CreateFrame("Button", nil, parent)
-    button:SetPoint("TOPLEFT", x, -y)
-    button:SetSize(width, 27)
-    local bg = Fill(button, "BACKGROUND", 0.10, 0.16, 0.18, 1)
-    Fill(button, "HIGHLIGHT", 0.22, 0.48, 0.50, 0.35)
-    local title = button:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-    title:SetPoint("CENTER")
-    button:SetFontString(title)
-    button:SetText(text)
-    button:SetScript("OnClick", click)
-    function button:Select(active)
-        if active then
-            bg:SetColorTexture(0.10, 0.32, 0.32, 1)
-            title:SetTextColor(0.86, 1, 0.96)
-        else
-            bg:SetColorTexture(0.10, 0.16, 0.18, 1)
-            title:SetTextColor(0.72, 0.81, 0.84)
-        end
-    end
-    return button
-end
-
-local function Build(parent)
-    local db = ns.DB()
-    local page = CreateFrame("Frame", nil, parent)
-    page:SetSize(WIDTH, HEIGHT)
-    page:SetPoint("TOP", 0, -6)
-    local function fit()
-        local width, height = parent:GetWidth(), parent:GetHeight()
-        if width > 0 and height > 8 then page:SetScale(math.min(1, width / WIDTH, (height - 8) / HEIGHT)) end
-    end
-    fit()
-    parent:SetScript("OnSizeChanged", fit)
-    Label(page, "攻击计时", 10, 9, "GameFontNormalLarge")
+local function Build(page)
+    local ui, db = TinyUI.UI, ns.DB()
     if ns.conflict or not db then
-        Label(page, "检测到独立版 Shot Window，内置计时已暂停。停用独立版并重载界面后即可使用。", 10, 48, nil, 640)
+        ui.Header(page, "攻击计时", "角色独立", "检测到独立版 Shot Window。停用独立版并重载界面后即可使用内置计时。")
         return
     end
 
@@ -137,14 +87,7 @@ local function Build(parent)
         ns.ApplySettings()
     end
     local function check(panel, key, text, x, y, available)
-        local box = CreateFrame("CheckButton", nil, panel, "UICheckButtonTemplate")
-        box:SetPoint("TOPLEFT", x - 4, -y)
-        box:SetSize(26, 26)
-        local caption = box:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
-        caption:SetPoint("LEFT", box, "RIGHT", 1, 0)
-        caption:SetText(text)
-        box:SetHitRectInsets(0, -caption:GetStringWidth() - 3, 0, 0)
-        box:SetScript("OnClick", function(self)
+        local box = ui.Check(panel, text, x, y, function(self)
             local enabled = not not self:GetChecked()
             if key == "enabled" then ns.SetEnabled(enabled) else set(key, enabled) end
         end)
@@ -156,46 +99,20 @@ local function Build(parent)
         end)
     end
     local function choice(panel, key, value, name, x, y, width)
-        local button = Button(panel, name, x, y, width, function()
+        local button = ui.Button(panel, name, x, y, width, function()
             set(key, value)
             if key == "soundKit" then ns.PlayKit(value) end
         end)
-        bind(function() button:Select(db[key] == value) end)
+        bind(function() button:SetSelected(db[key] == value) end)
     end
     local function slider(panel, key, title, x, y, min, max, step, suffix, factor)
         factor = factor or 1
-        Label(panel, title, x, y)
-        local value = Label(panel, "", x + 201, y, "GameFontHighlightSmall", 96)
-        value:SetJustifyH("RIGHT")
-        value:SetTextColor(0.56, 0.91, 0.82)
-        local bar = CreateFrame("Slider", nil, panel)
-        bar:SetPoint("TOPLEFT", x, -y - 18)
-        bar:SetSize(298, 18)
-        bar:SetOrientation("HORIZONTAL")
-        bar:SetMinMaxValues(min, max)
-        bar:SetValueStep(step)
-        bar:SetObeyStepOnDrag(true)
-        local line = bar:CreateTexture(nil, "BACKGROUND")
-        line:SetPoint("LEFT")
-        line:SetPoint("RIGHT")
-        line:SetHeight(4)
-        line:SetColorTexture(0.16, 0.27, 0.29, 1)
-        local thumb = bar:CreateTexture(nil, "OVERLAY")
-        thumb:SetSize(9, 14)
-        thumb:SetColorTexture(0.39, 0.81, 0.73, 1)
-        bar:SetThumbTexture(thumb)
-        bar:SetScript("OnValueChanged", function(_, v)
-            local n = min + math.floor((v - min) / step + 0.5) * step
-            set(key, n / factor)
-        end)
-        bind(function()
-            local n = math.floor(db[key] * factor + 0.5)
-            value:SetText(n .. suffix)
-            bar:SetValue(n)
-        end)
+        local bar = ui.Slider(panel, title, x, y, 296, min, max, step,
+            function(v) return v .. suffix end, function(v) set(key, v / factor) end)
+        bind(function() bar:SyncValue(math.floor(db[key] * factor + 0.5)) end)
     end
     local function color(panel, key, label, x, y, available)
-        local button = Button(panel, label, x, y, 143, function()
+        local button = ui.Button(panel, label, x, y, 143, function()
             local picker, before = ColorPickerFrame, db[key]
             if not picker or not picker.SetupColorPickerAndShow then Print("无法打开颜色选择器。") return end
             if picker:IsShown() then picker:Hide() end
@@ -216,13 +133,10 @@ local function Build(parent)
         end)
     end
     local function section(panel, text, x, y)
-        Label(panel, text, x, y, "GameFontNormal")
+        ui.Label(panel, text, x, y, nil, "section")
     end
     local function note(panel, text, x, y, width)
-        local label = Label(panel, text, x, y, "GameFontHighlightSmall", width or 300)
-        label:SetTextColor(0.64, 0.76, 0.79)
-        label:SetSpacing(3)
-        return label
+        return ui.Label(panel, text, x, y, width or 300, "muted")
     end
     local function subgroup(panel, visible)
         local group = CreateFrame("Frame", nil, panel)
@@ -233,11 +147,22 @@ local function Build(parent)
     end
 
     local skill = ns.spellID == 75 and "自动射击" or (ns.spellID and "魔杖射击" or "计时条外观")
-    note(page, skill .. "  ·  按角色保存", 116, 13, 224)
-    check(page, "enabled", "启用攻击计时", 393, 4)
-    Button(page, "恢复默认", 550, 4, 112, ns.Reset)
-    local off = note(page, "当前角色已停用攻击计时，重新启用后会沿用已有设置。", LEFT, 53, 645)
-    bind(function() off:SetShown(not db.enabled) end)
+    local hint = ui.Header(page, "攻击计时", skill .. "  ·  角色独立", "")
+    check(page, "enabled", "启用攻击计时", 427, 5)
+    ui.Button(page, "恢复默认", 580, 4, 112, ns.Reset)
+    bind(function()
+        if not db.enabled then
+            hint:SetText("当前角色已停用，重新启用后沿用已有设置。")
+        elseif not ns.spellID then
+            hint:SetText("当前职业仅调整计时条外观。停步提醒适用于猎人的自动射击和法系职业的魔杖射击。")
+        elseif db.display == "none" then
+            hint:SetText("在游戏高级选项开启攻击计时，并在编辑模式显示远程计时条。下方为模拟预览。")
+        elseif not db.dispLocked and not db.dispOnBar then
+            hint:SetText("拖动游戏画面中的独立计时条调整位置，完成后勾选「锁定位置」。")
+        else
+            hint:SetText(ns.DISPLAY_NOTES[db.display])
+        end
+    end)
     local body = subgroup(page, function() return db.enabled end)
     local function styleOptions(panel, y)
         section(panel, "计时条外观", LEFT, y)
@@ -254,47 +179,27 @@ local function Build(parent)
     end
     ns.RefreshOptions = refresh
     if not ns.spellID then
-        note(body, "停步提醒适用于猎人的自动射击，以及法师、牧师和术士的魔杖射击。当前职业可以调整计时条外观。", LEFT, 52, 646)
-        styleOptions(body, 107)
+        styleOptions(ui.Panel(body, 12, 74, 680, 124), 15)
         refresh()
         return refresh
     end
 
-    local hint = note(body, "", LEFT, 39, 652)
-    bind(function()
-        if db.display == "none" then
-            hint:SetText("先在高级选项开启攻击计时，再在编辑模式显示远程计时条。下方为模拟预览。")
-        elseif not db.dispLocked and not db.dispOnBar then
-            hint:SetText("拖动游戏画面中的独立计时条调整位置，完成后勾选「锁定位置」。")
-        else
-            hint:SetText(ns.DISPLAY_NOTES[db.display])
-        end
-    end)
-    local preview = CreateFrame("Frame", nil, body)
-    preview:SetPoint("TOPLEFT", 8, -62)
-    preview:SetSize(656, 132)
-    Fill(preview, "BACKGROUND", 0.025, 0.049, 0.058, 1)
-    ns.NewPreview(preview, 656, 132)
-
-    local current = "timing"
-    local function tab(id, name, index)
-        local pane = CreateFrame("Frame", nil, body)
-        pane:SetPoint("TOPLEFT", 0, -246)
-        pane:SetSize(WIDTH, 330)
-        local button = Button(body, name, 8 + (index - 1) * 165, 204, 161, function()
-            current = id
-            refresh()
-        end)
-        bind(function()
-            button:Select(id == current)
-            pane:SetShown(id == current)
-        end)
-        return pane
+    local preview = ui.Panel(body, 12, 74, 680, 126)
+    ns.NewPreview(preview, 680, 126)
+    local panes = {}
+    for i = 1, 4 do
+        local pane = ui.Panel(body, 12, 254, 680, 340)
+        pane:Hide()
+        panes[i] = CreateFrame("Frame", nil, pane)
+        panes[i]:SetPoint("TOPLEFT", 4, -15)
+        panes[i]:SetSize(672, 320)
     end
-    local timing = tab("timing", "射击时机", 1)
-    local display = tab("display", "计时样式", 2)
-    local alerts = tab("alerts", "战斗提醒", 3)
-    local appearance = tab("appearance", "外观与颜色", 4)
+    local selectTab = ui.Tabs(body, { "射击时机", "计时样式", "战斗提醒", "外观与颜色" },
+        12, 211, 680, function(index)
+            for i, child in ipairs(panes) do child:GetParent():SetShown(index == i) end
+        end)
+    local timing, display, alerts, appearance = unpack(panes)
+    selectTab(1)
 
     section(timing, "停步时机", LEFT, 0)
     slider(timing, "window", "射击前摇", LEFT, 31, 0, 1000, 10, " 毫秒", 1000)
@@ -337,7 +242,7 @@ local function Build(parent)
     check(custom, "dispLocked", "锁定位置", LEFT, 114, function() return not db.dispOnBar end)
     check(custom, "dispOnBar", "附着到原生条", 160, 114)
     check(custom, "dispAlways", "脱战后仍显示", 342, 114)
-    local reset = Button(custom, "重置位置", 530, 114, 132, function() set("dispPos", nil) end)
+    local reset = ui.Button(custom, "重置位置", 530, 114, 132, function() set("dispPos", nil) end)
     bind(function()
         reset:SetEnabled(not db.dispOnBar)
         reset:SetAlpha(db.dispOnBar and 0.45 or 1)

@@ -1,162 +1,190 @@
 local addonName = ...
-local pages, orderedPages = {}, {}
-local panel, sidebar, content, activePage
-local panelWidth, panelHeight = 900, 690
-local windowInset, columnGap, sidebarWidth = 14, 16, 152
-local headerHeight = 56
 local api = {}
 TinyUI = api
 
-local function Fill(parent, layer, r, g, b, a)
-    local texture = parent:CreateTexture(nil, layer)
-    texture:SetAllPoints()
-    texture:SetColorTexture(r, g, b, a)
-    return texture
+local width, height, sidebarWidth = 948, 666, 196
+local panel, sidebar, content, activePage
+local pages, sectionLabels = {}, {}
+local groups = {
+    { ids = { "overview" } },
+    { title = "战斗辅助", ids = { "trinkets", "shotwindow", "hawk", "easymarks", "skills" } },
+    { title = "日常辅助", ids = { "channels", "departure", "tinyperf" } },
+    { title = "系统设置", ids = { "minimap", "general" } },
+}
+local icons = { overview = 0, trinkets = 1, shotwindow = 2, hawk = 3, easymarks = 4, skills = 5,
+    channels = 6, departure = 7, tinyperf = 8, minimap = 9, general = 10 }
+
+local function settings()
+    TinyUIDB = type(TinyUIDB) == "table" and TinyUIDB or {}
+    if type(TinyUIDB.window) ~= "table" then TinyUIDB.window = {} end
+    local window = TinyUIDB.window
+    window.scale = math.max(80, math.min(125, tonumber(window.scale) or 100))
+    return window
+end
+api.WindowSettings = settings
+
+local function fitPanel()
+    local requested = settings().scale / 100
+    local available = math.min((UIParent:GetWidth() - 24) / width, (UIParent:GetHeight() - 24) / height)
+    local actual = available > 0 and math.min(requested, available) or requested
+    panel:SetScale(actual)
+    return math.floor(actual * 100 + 0.5)
+end
+api.FitWindow = fitPanel
+
+function api.CenterWindow()
+    panel:ClearAllPoints()
+    panel:SetPoint("CENTER")
 end
 
-local function SetPageSelected(page, selected)
-    page.marker:SetShown(selected)
-    page.accent:SetShown(selected)
-    if selected then
-        page.label:SetTextColor(0.88, 0.99, 0.97)
+local function selected(page, on)
+    page.marker:SetShown(on)
+    page.accent:SetShown(on)
+    if on then
+        page.label:SetTextColor(0.90, 1, 0.98)
+        page.icon:SetVertexColor(0.49, 0.97, 0.87)
     else
-        page.label:SetTextColor(0.69, 0.77, 0.81)
+        page.label:SetTextColor(0.73, 0.795, 0.85)
+        page.icon:SetVertexColor(0.57, 0.685, 0.77)
     end
 end
 
-local function SelectPage(page)
-    if activePage then
-        activePage.view:Hide()
-        SetPageSelected(activePage, false)
-    end
-    if not page.view then
-        page.view = CreateFrame("Frame", nil, content)
-        page.view:SetAllPoints()
-        page.refresh = page.build(page.view)
-    end
-    activePage = page
-    SetPageSelected(page, true)
-    page.view:Show()
-end
-
-local function AddSidebarButton(page, index)
+local function navButton(page)
+    local ui = api.UI
     local button = CreateFrame("Button", nil, sidebar)
-    local y = -35 - (index - 1) * 38
-    button:SetPoint("TOPLEFT", 8, y)
-    button:SetPoint("TOPRIGHT", -8, y)
-    button:SetHeight(33)
-    Fill(button, "HIGHLIGHT", 0.27, 0.53, 0.57, 0.18)
-
-    -- Keep the selection and its label on the same frame, on different draw layers.
-    page.marker = Fill(button, "BACKGROUND", 0.104, 0.234, 0.251, 1)
+    button:SetSize(sidebarWidth - 20, 35)
+    ui.Fill(button, "HIGHLIGHT", 0.29, 0.76, 0.75, 0.12)
+    page.marker = ui.Fill(button, "BACKGROUND", 0.084, 0.239, 0.265, 0.98)
+    local icon = ui.Icon(button, icons[page.id] or 0, 19)
+    icon:SetPoint("LEFT", 12, 0)
+    page.icon = icon
     local accent = button:CreateTexture(nil, "ARTWORK")
     accent:SetPoint("TOPLEFT", 0, -5)
     accent:SetPoint("BOTTOMLEFT", 0, 5)
     accent:SetWidth(3)
-    accent:SetColorTexture(0.39, 0.81, 0.73, 1)
+    accent:SetColorTexture(0.36, 0.90, 0.80, 1)
     page.accent = accent
     local label = button:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-    label:SetPoint("LEFT", 13, 0)
-    label:SetPoint("RIGHT", -8, 0)
+    label:SetPoint("LEFT", 44, 0)
+    label:SetPoint("RIGHT", -6, 0)
     label:SetJustifyH("LEFT")
     label:SetText(page.title)
     page.label = label
-    SetPageSelected(page, false)
+    page.button = button
+    selected(page, false)
     button:SetScript("OnClick", function() api.OpenPage(page.id) end)
 end
 
-local function FitPanel(self)
-    local availableWidth = UIParent:GetWidth() - 2 * windowInset
-    local availableHeight = UIParent:GetHeight() - 2 * windowInset
-    if availableWidth > 0 and availableHeight > 0 then
-        self:SetScale(math.min(1, availableWidth / panelWidth, availableHeight / panelHeight))
+-- Modules register at different times, including PLAYER_LOGIN. Keep navigation
+-- stable across classes and when optional modules arrive after the first open.
+local function layoutNavigation()
+    local y = 74
+    for index, group in ipairs(groups) do
+        local first = true
+        for _, id in ipairs(group.ids) do
+            local page = pages[id]
+            if page then
+                if first and group.title then
+                    if not sectionLabels[index] then
+                        local label = api.UI.Label(sidebar, group.title, 23, y + 10, nil, "muted")
+                        label:SetTextColor(0.79, 0.70, 0.53)
+                        sectionLabels[index] = label
+                    end
+                    local label = sectionLabels[index]
+                    label:ClearAllPoints()
+                    label:SetPoint("TOPLEFT", 23, -y - 10)
+                    y = y + 33
+                end
+                first = false
+                if not page.button then navButton(page) end
+                page.button:ClearAllPoints()
+                page.button:SetPoint("TOPLEFT", 10, -y)
+                y = y + 38
+            end
+        end
     end
 end
 
-local function BuildPanel()
+local function buildPanel()
+    local ui = api.UI
     panel = CreateFrame("Frame", "TinyUISettingsWindow", UIParent)
     panel:Hide()
-    panel:SetSize(panelWidth, panelHeight)
-    panel:SetPoint("CENTER")
+    panel:SetSize(width, height)
     panel:SetFrameStrata("DIALOG")
     panel:SetClampedToScreen(true)
     panel:SetMovable(true)
     panel:EnableMouse(true)
-    Fill(panel, "BACKGROUND", 0.039, 0.068, 0.081, 0.99)
+    api.CenterWindow()
+    ui.Fill(panel, "BACKGROUND", 0.23, 0.34, 0.40)
+    local field = panel:CreateTexture(nil, "BACKGROUND", nil, 1)
+    field:SetPoint("TOPLEFT", 1, -1)
+    field:SetPoint("BOTTOMRIGHT", -1, 1)
+    field:SetColorTexture(0.047, 0.073, 0.107, 1)
     table.insert(UISpecialFrames, panel:GetName())
 
-    local header = CreateFrame("Frame", nil, panel)
-    header:SetPoint("TOPLEFT")
-    header:SetPoint("TOPRIGHT")
-    header:SetHeight(headerHeight)
-    header:EnableMouse(true)
-    header:RegisterForDrag("LeftButton")
-    header:SetScript("OnDragStart", function() panel:StartMoving() end)
-    header:SetScript("OnDragStop", function() panel:StopMovingOrSizing() end)
-    Fill(header, "BACKGROUND", 0.066, 0.112, 0.127, 1)
-    local divider = header:CreateTexture(nil, "ARTWORK")
-    divider:SetPoint("BOTTOMLEFT")
-    divider:SetPoint("BOTTOMRIGHT")
-    divider:SetHeight(1)
-    divider:SetColorTexture(0.25, 0.52, 0.53, 0.64)
-
-    local title = header:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
-    title:SetPoint("TOPLEFT", 19, -11)
-    title:SetText("TinyUI")
-    title:SetTextColor(0.88, 0.99, 0.97)
-    local subtitle = header:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    subtitle:SetPoint("BOTTOMLEFT", 20, 8)
-    subtitle:SetTextColor(0.65, 0.79, 0.81)
-    subtitle:SetText("无限服设置中心")
-    local close = CreateFrame("Button", nil, header)
-    close:SetPoint("RIGHT", -12, 0)
-    close:SetSize(30, 30)
-    Fill(close, "BACKGROUND", 0.11, 0.17, 0.19, 1)
-    Fill(close, "HIGHLIGHT", 0.28, 0.45, 0.47, 0.55)
-    local closeLabel = close:CreateFontString(nil, "OVERLAY", "GameFontHighlightLarge")
-    closeLabel:SetPoint("CENTER", 0, 1)
-    closeLabel:SetText("×")
-    closeLabel:SetTextColor(0.80, 0.91, 0.91)
-    close:SetScript("OnClick", api.Close)
-
     sidebar = CreateFrame("Frame", nil, panel)
-    sidebar:SetPoint("TOPLEFT", windowInset, -headerHeight - windowInset)
-    sidebar:SetPoint("BOTTOMLEFT", windowInset, windowInset)
-    sidebar:SetWidth(sidebarWidth)
-    Fill(sidebar, "BACKGROUND", 0.060, 0.099, 0.114, 1)
-    local caption = sidebar:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-    caption:SetPoint("TOPLEFT", 18, -12)
-    caption:SetText("设置")
-    caption:SetTextColor(0.57, 0.73, 0.76)
-    local version = sidebar:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    version:SetPoint("BOTTOMLEFT", 18, 14)
-    version:SetTextColor(0.56, 0.68, 0.72)
-    version:SetText("v" .. C_AddOns.GetAddOnMetadata(addonName, "Version"))
-
-    content = CreateFrame("Frame", nil, panel)
-    content:SetPoint("TOPLEFT", sidebar, "TOPRIGHT", columnGap, 0)
-    content:SetPoint("BOTTOMRIGHT", panel, "BOTTOMRIGHT", -windowInset, windowInset)
-    for index, page in ipairs(orderedPages) do
-        AddSidebarButton(page, index)
+    sidebar:SetPoint("TOPLEFT", 1, -1)
+    sidebar:SetSize(sidebarWidth, height - 2)
+    ui.Fill(sidebar, "BACKGROUND", 0.035, 0.057, 0.088)
+    local mountains = sidebar:CreateTexture(nil, "BACKGROUND", nil, 1)
+    mountains:SetPoint("BOTTOMLEFT")
+    mountains:SetSize(sidebarWidth, 96)
+    mountains:SetTexture(ui.atlas)
+    mountains:SetTexCoord(2/512, 510/512, 260/512, 508/512)
+    local seam = sidebar:CreateTexture(nil, "BORDER")
+    seam:SetPoint("TOPRIGHT")
+    seam:SetPoint("BOTTOMRIGHT")
+    seam:SetWidth(1)
+    seam:SetColorTexture(0.155, 0.23, 0.294, 1)
+    local badge = sidebar:CreateTexture(nil, "ARTWORK")
+    badge:SetSize(44, 44)
+    badge:SetPoint("TOPLEFT", 18, -12)
+    badge:SetTexture(ui.atlas)
+    badge:SetTexCoord(2/512, 126/512, 130/512, 254/512)
+    local title = ui.Label(sidebar, "TinyUI", 73, 17, nil, "title")
+    title:SetTextColor(0.94, 0.96, 0.99)
+    ui.Label(sidebar, "无限服设置中心", 74, 39, nil, "muted")
+    ui.Rule(sidebar, 18, 64, sidebarWidth - 36)
+    ui.Label(sidebar, "v" .. C_AddOns.GetAddOnMetadata(addonName, "Version"), 21, height - 32, nil, "muted")
+    local function dragHandle(parent, w, h)
+        local drag = CreateFrame("Frame", nil, parent)
+        drag:SetPoint("TOPLEFT")
+        drag:SetSize(w, h)
+        drag:EnableMouse(true)
+        drag:RegisterForDrag("LeftButton")
+        drag:SetScript("OnDragStart", function() panel:StartMoving() end)
+        drag:SetScript("OnDragStop", function() panel:StopMovingOrSizing() end)
     end
-    panel:SetScript("OnShow", function(self)
-        FitPanel(self)
-        if activePage and activePage.refresh then activePage.refresh() end
-    end)
+    dragHandle(sidebar, sidebarWidth, 66)
+    dragHandle(panel, width - 45, 36)
+    local close = CreateFrame("Button", nil, panel)
+    close:SetPoint("TOPRIGHT", -7, -5)
+    close:SetSize(32, 30)
+    local cross = ui.Icon(close, 11, 20)
+    cross:SetPoint("CENTER")
+    cross:SetVertexColor(0.75, 0.82, 0.88)
+    ui.Fill(close, "HIGHLIGHT", 0.9, 0.45, 0.33, 0.26)
+    close:SetScript("OnClick", api.Close)
+    local grip = ui.Rule(panel, 554, 15, 34)
+    grip:SetHeight(3)
+    content = CreateFrame("Frame", nil, panel)
+    content:SetPoint("TOPLEFT", 220, -36)
+    content:SetSize(704, 606)
+    layoutNavigation()
     panel:RegisterEvent("UI_SCALE_CHANGED")
     panel:RegisterEvent("DISPLAY_SIZE_CHANGED")
     panel:SetScript("OnEvent", function(self)
-        if self:IsShown() then FitPanel(self) end
+        if not self:IsShown() then return end
+        fitPanel()
+        if activePage and activePage.id == "general" then activePage.refresh() end
     end)
 end
 
--- build(parent) creates the page and may return a refresh callback.
 function api.RegisterPage(id, title, build)
     if pages[id] then return end
-    local page = { id = id, title = title, build = build }
-    pages[id] = page
-    orderedPages[#orderedPages + 1] = page
-    if panel then AddSidebarButton(page, #orderedPages) end
+    pages[id] = { id = id, title = title, build = build }
+    if not icons[id] then table.insert(groups[#groups].ids, id) end
+    if panel then layoutNavigation() end
 end
 
 function api.HasPage(id)
@@ -166,13 +194,26 @@ end
 function api.OpenPage(id)
     local page = pages[id]
     if not page then return false end
-    if not panel then BuildPanel() end
-    if activePage ~= page then SelectPage(page) end
-    if panel:IsShown() then
-        if page.refresh then page.refresh() end
-    else
+    if not panel then buildPanel() end
+    if activePage ~= page then
+        if activePage then
+            activePage.view:Hide()
+            selected(activePage, false)
+        end
+        if not page.view then
+            page.view = CreateFrame("Frame", nil, content)
+            page.view:SetAllPoints()
+            page.refresh = page.build(page.view)
+        end
+        activePage = page
+        selected(page, true)
+        page.view:Show()
+    end
+    if not panel:IsShown() then
+        fitPanel()
         panel:Show()
     end
+    if page.refresh then page.refresh() end
     return true
 end
 
@@ -184,7 +225,8 @@ function api.Toggle()
     if panel and panel:IsShown() then
         api.Close()
     else
-        api.OpenPage(activePage and activePage.id or "overview")
+        local useLast = activePage and not settings().startOverview
+        api.OpenPage(useLast and activePage.id or "overview")
     end
 end
 

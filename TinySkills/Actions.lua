@@ -7,6 +7,7 @@ local SPELL = Enum.SpellBookItemType.Spell
 local FUTURE_SPELL = Enum.SpellBookItemType.FutureSpell
 local GENERAL = Enum.SpellBookSkillLineIndex.General
 local MAX_SLOTS = 180 -- Forever: normal, bonus, and additional action pages.
+ns.maxSlots = MAX_SLOTS
 local previous, pending, lastChanges = {}, {}, {}
 local scheduled, initialized, enabled = false, false, false
 local deferred, learnOrder = false, 0
@@ -113,7 +114,8 @@ local function ScanBars(families, byID, learned, changes, represented)
     local count = 0
     for slot = 1, MAX_SLOTS do
         local old = SpellAt(slot)
-        local name = old and (byID[old] or C_Spell.GetSpellName(old))
+        local name = old and byID[old]
+        if old and name == nil then name = C_Spell.GetSpellName(old) end
         local best = name and families[name]
         if represented and name then represented[name] = true end
         local notice = learned and learned[name]
@@ -284,6 +286,7 @@ end
 
 function Actions:SetProtectedSlot(slot, protected)
     ns.db.protectedSlots[slot] = protected and true or nil
+    if ns.RefreshProtection then ns.RefreshProtection() end
 end
 
 function Actions:IsProtectedSlot(slot)

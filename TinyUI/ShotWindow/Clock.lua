@@ -269,9 +269,9 @@ local driver = CreateFrame("Frame")
 
 local OnUpdate
 
-local function BeginWait(kind)
-	waitKind = kind or "late"
-	waitingSince = GetTime()
+local function BeginWait(kind, due)
+	waitKind = kind
+	waitingSince = due or GetTime()
 	waitUntil = waitingSince + WAIT_CAP
 	Layout() -- the first shot's wait may come before anything drew the zone
 	inside = nil -- force the lit look
@@ -299,9 +299,10 @@ OnUpdate = function()
 			SetInside(elapsed >= standFrom)
 			return
 		end
+		local due = swingStart + swingDuration
 		swingStart = nil
-		if db.hold and autoRepeat == true then
-			BeginWait("late")
+		if db.hold and autoRepeat == true and now < due + WAIT_CAP then
+			BeginWait("late", due)
 			return
 		end
 		SetInside(false)
@@ -404,9 +405,17 @@ local function OnSwing(duration, swingType)
 	if Secret(duration) or Secret(swingType) then return end
 	if swingType ~= RANGED or type(duration) ~= "number" or duration <= 0 then return end
 	local now = GetTime()
-	-- Late when the bar had already run out and we were holding for this shot.
-	lastLateBy = (waitingSince and waitKind == "late") and (now - waitingSince) or nil
-	if lastLateBy and lastLateBy < 0.1 then lastLateBy = nil end -- the usual report jitter
+	-- A shot event may arrive before the first frame past the deadline.
+	-- Use the previous swing's deadline in both event orders.
+	lastLateBy = nil
+	if db.hold and autoRepeat == true then
+		local due = swingStart and (swingStart + swingDuration)
+		local deadline = due and (due + WAIT_CAP)
+		if waitingSince and waitKind == "late" then
+			due, deadline = waitingSince, waitUntil
+		end
+		if due and now < deadline and now - due >= 0.1 then lastLateBy = now - due end
+	end
 	lastShotAt = now
 	shotCount = shotCount + 1
 	StartSwing(duration)

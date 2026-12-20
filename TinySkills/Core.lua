@@ -1,12 +1,17 @@
 local addonName, ns = ...
 
 ns.name = addonName
-ns.version = "1.0.1"
+ns.version = "1.1.0"
 
 function ns.Print(message)
     if DEFAULT_CHAT_FRAME then
         DEFAULT_CHAT_FRAME:AddMessage("|cffb7d5a0TinySkills|r · " .. message)
     end
+end
+
+function ns.ParseSlot(text)
+    local slot = tonumber(text)
+    if slot and slot >= 1 and slot <= ns.maxSlots and slot == math.floor(slot) then return slot end
 end
 
 local function Initialize()
@@ -48,8 +53,8 @@ SlashCmdList.TINYSKILLS = function(message)
     elseif command == "undo" then
         ns.Actions:Undo()
     elseif command == "protect" or command == "unprotect" then
-        local slot = tonumber(argument)
-        if not slot or slot ~= math.floor(slot) or slot < 1 or slot > 180 then
+        local slot = ns.ParseSlot(argument)
+        if not slot then
             ns.Print("请输入有效格位编号，例如 /tinyskills protect 7。")
             return
         end

@@ -1,5 +1,5 @@
 local addonName = ...
-local db, inWorld, visit, checkQueued
+local db, inWorld, visit
 local bagCount = NUM_BAG_SLOTS or 4
 
 local thresholds = {
@@ -31,13 +31,26 @@ local function lowestDurability()
     return lowest
 end
 
-local function freeBagSlots()
-    local total = 0
+local function readBags()
+    local slots, freeSlots = {}, 0
     for bag = 0, bagCount do
-        local free, family = C_Container.GetContainerNumFreeSlots(bag)
-        if free and family == 0 then total = total + free end
+        local size = C_Container.GetContainerNumSlots(bag) or 0
+        if size == 0 then
+            if bag == 0 then return nil end
+            local equippedSlot = C_Container.ContainerIDToInventoryID(bag)
+            if equippedSlot and GetInventoryItemID("player", equippedSlot) then return nil end
+        end
+        slots[bag] = size
+        if size > 0 and freeSlots then
+            local free, family = C_Container.GetContainerNumFreeSlots(bag)
+            if free == nil or family == nil then
+                freeSlots = nil
+            elseif family == 0 then
+                freeSlots = freeSlots + free
+            end
+        end
     end
-    return total
+    return slots, freeSlots
 end
 
 local arrow, bullet = 2, 3
@@ -60,7 +73,7 @@ local function ammoType()
     end
 end
 
-local function usableAmmoCount(kind)
+local function usableAmmoCount(kind, slots)
     local count, pending = 0, false
     local level = UnitLevel("player")
     if not level or level < 1 then return nil, true end
@@ -81,7 +94,7 @@ local function usableAmmoCount(kind)
     end
 
     for bag = 0, bagCount do
-        for slot = 1, C_Container.GetContainerNumSlots(bag) or 0 do
+        for slot = 1, slots[bag] do
             local info = C_Container.GetContainerItemInfo(bag, slot)
             if info and info.itemID and usable(info.itemID) then
                 count = count + (info.stackCount or 0)
@@ -96,63 +109,110 @@ local function usableAmmoCount(kind)
     return count, pending
 end
 
-local function shortages()
-    local issues = {}
-    if db.durability > 0 then
+-- An absent result is pending. False marks a completed check with no shortage.
+local function shortages(results)
+    if db.durability == 0 then
+        results.durability = false
+    elseif results.durability == nil then
         local lowest = lowestDurability()
-        if lowest and lowest < db.durability then
-            issues[#issues + 1] = string.format("最低装备耐久 %d%%", math.floor(lowest))
+        results.durability = lowest and lowest < db.durability
+            and string.format("最低装备耐久 %d%%", math.floor(lowest)) or false
+    end
+    if db.space == 0 then results.space = false end
+    if db.ammo == 0 or not hunter() then results.ammo = false end
+
+    if results.space == nil or results.ammo == nil then
+        local slots, free = readBags()
+        if results.space == nil and free then
+            results.space = free <= db.space and string.format("普通背包仅余 %d 格", free) or false
         end
-    end
-    local checkAmmo = db.ammo > 0 and hunter()
-    if db.space == 0 and not checkAmmo then return issues end
-    if (C_Container.GetContainerNumSlots(0) or 0) == 0 then return issues, true end
-    if db.space > 0 then
-        local free = freeBagSlots()
-        if free <= db.space then issues[#issues + 1] = string.format("普通背包仅余 %d 格", free) end
-    end
-    if checkAmmo then
-        local kind, pending = ammoType()
-        if pending then return issues, true end
-        if kind then
-            local count, waiting = usableAmmoCount(kind)
-            if waiting and (not count or count < db.ammo) then return issues, true end
-            if count and count < db.ammo then
-                issues[#issues + 1] = string.format(ammoDescription[kind], count)
+        if results.ammo == nil and slots then
+            local kind, weaponPending = ammoType()
+            if kind then
+                local count, waiting = usableAmmoCount(kind, slots)
+                if count and count >= db.ammo then
+                    results.ammo = false
+                elseif not waiting then
+                    results.ammo = string.format(ammoDescription[kind], count)
+                end
+            elseif not weaponPending then
+                results.ammo = false
             end
         end
     end
-    return issues
-end
 
-local function queueCheck(delay)
-    if checkQueued then return end
-    checkQueued = true
-    C_Timer.After(delay, function()
-        checkQueued = false
-        if not inWorld then return end
-        if not IsResting() then visit = nil; return end
-        visit = visit or {}
-        if visit.checked or InCombatLockdown() then return end
-        if not db.enabled then visit.checked = true; return end
-
-        local issues, pending = shortages()
-        if pending and not visit.retried then
-            visit.retried = true
-            queueCheck(1.5)
-            return
-        end
-        visit.checked = true
-        if #issues > 0 then
-            DEFAULT_CHAT_FRAME:AddMessage("|cff63cfbaTinyUI|r 出发前清单：" .. table.concat(issues, "，"))
-        end
-    end)
+    local issues = {}
+    for _, field in ipairs(thresholds) do
+        if results[field.key] then issues[#issues + 1] = results[field.key] end
+    end
+    return issues, results.space == nil or results.ammo == nil
 end
 
 local events = CreateFrame("Frame")
+local readinessEvents = {
+    BAG_UPDATE_DELAYED = true,
+    GET_ITEM_INFO_RECEIVED = true,
+    PLAYER_EQUIPMENT_CHANGED = true,
+}
 for _, event in ipairs({ "ADDON_LOADED", "PLAYER_ENTERING_WORLD", "PLAYER_LEAVING_WORLD",
     "PLAYER_UPDATE_RESTING", "PLAYER_REGEN_ENABLED" }) do
     events:RegisterEvent(event)
+end
+
+local function stopWaiting(current)
+    if not current or not current.waiting then return end
+    current.waiting = nil
+    for event in pairs(readinessEvents) do events:UnregisterEvent(event) end
+end
+
+local function endVisit()
+    stopWaiting(visit)
+    visit = nil
+end
+
+local function checkVisit(current)
+    if current ~= visit or not inWorld then return end
+    if not IsResting() then
+        endVisit()
+        return
+    end
+    if current.checked or InCombatLockdown() then return end
+
+    local issues, pending
+    if db.enabled then issues, pending = shortages(current.results) end
+    if pending and not current.expired then
+        if not current.retried then
+            current.retried = true
+            C_Timer.After(1.5, function() checkVisit(current) end)
+        elseif not current.waiting then
+            current.waiting = true
+            for event in pairs(readinessEvents) do events:RegisterEvent(event) end
+            C_Timer.After(5, function()
+                if current ~= visit or not current.waiting then return end
+                stopWaiting(current)
+                current.expired = true
+                checkVisit(current)
+            end)
+        end
+        return
+    end
+
+    stopWaiting(current)
+    current.checked = true
+    if issues and #issues > 0 then
+        DEFAULT_CHAT_FRAME:AddMessage("|cff63cfbaTinyUI|r 出发前清单：" .. table.concat(issues, "，"))
+    end
+end
+
+local function queueCheck(delay)
+    visit = visit or { results = {} }
+    local current = visit
+    if current.queued or current.checked then return end
+    current.queued = true
+    C_Timer.After(delay, function()
+        current.queued = nil
+        checkVisit(current)
+    end)
 end
 
 events:SetScript("OnEvent", function(self, event, argument, reloading)
@@ -170,75 +230,101 @@ events:SetScript("OnEvent", function(self, event, argument, reloading)
         return
     elseif event == "PLAYER_LEAVING_WORLD" then
         inWorld = false
+        if not visit or not visit.checked then endVisit() end
     elseif event == "PLAYER_ENTERING_WORLD" then
-        if not inWorld and not reloading then visit = nil end
+        if not inWorld and not reloading then endVisit() end
         inWorld = true
         queueCheck(0.5)
     elseif inWorld then
         if not IsResting() then
-            visit = nil
-        elseif not visit or not visit.checked then
+            endVisit()
+        elseif readinessEvents[event] then
+            if visit and visit.waiting then queueCheck(0.1) end
+        else
             queueCheck(0.5)
         end
     end
 end)
 
 TinyUI.RegisterPage("departure", "出发前清单", function(parent)
+    local ui = TinyUI.UI
     local isHunter = hunter()
-    local function label(text, x, y, font)
-        local line = parent:CreateFontString(nil, "ARTWORK", font or "GameFontHighlight")
-        line:SetPoint("TOPLEFT", x, y)
-        line:SetText(text)
-        return line
-    end
-
-    label("出发前清单", 20, -16, "GameFontNormalLarge")
-    label("进入主城、旅店等休息区时，聊天窗口只提示一次缺项。", 20, -48, "GameFontHighlightSmall")
-    local enabled = CreateFrame("CheckButton", nil, parent, "UICheckButtonTemplate")
-    enabled:SetPoint("TOPLEFT", 16, -72)
-    local caption = enabled:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
-    caption:SetPoint("LEFT", enabled, "RIGHT", 2, 0)
-    caption:SetText("启用出发前提醒")
-    enabled:SetHitRectInsets(0, -caption:GetStringWidth() - 2, 0, 0)
-    enabled:SetScript("OnClick", function(self)
+    ui.Header(parent, "出发前清单", "账号共享", "进入主城或旅店等休息区时，在聊天窗口提示缺项。")
+    local enabled = ui.Check(parent, "启用出发前提醒", 540, 6, function(self)
         if db then db.enabled = not not self:GetChecked() end
     end)
 
+    local preview = ui.Panel(parent, 12, 74, 680, 122)
+    ui.Label(preview, "本次检查", 14, 16, nil, "section")
+    local summary = ui.Label(preview, "", 14, 55, 652, "accent")
+    ui.Label(preview, "按当前阈值检查，不发送聊天消息，也不占用到访提醒次数。", 14, 90, 654, "muted")
+    local function inspect()
+        if not db then return end
+        if InCombatLockdown() then
+            summary:SetText("请在脱战后再检查。")
+            return
+        end
+        if db.durability == 0 and db.space == 0 and (not isHunter or db.ammo == 0) then
+            summary:SetText("所有单项提醒均已关闭。")
+            return
+        end
+        local issues, pending = shortages({})
+        if pending then issues[#issues + 1] = "部分数据尚未就绪，请稍后重试" end
+        summary:SetText(#issues > 0 and table.concat(issues, "，") or "未发现低于提醒阈值的项目。")
+    end
+    ui.Button(preview, "重新检查", 540, 10, 126, inspect)
+
+    local panel = ui.Panel(parent, 12, 209, 680, isHunter and 212 or 166)
+    ui.Label(panel, "提醒阈值", 14, 12, nil, "section")
+    ui.Label(panel, "设为 0 可关闭单项提醒", 455, 14, 210, "muted")
+    ui.Rule(panel, 14, 38, 652)
     local inputs = {}
     for index, field in ipairs(thresholds) do
         if field.key ~= "ammo" or isHunter then
-            local y = -122 - (index - 1) * 39
-            label(field.label, 20, y - 6)
-            local input = CreateFrame("EditBox", nil, parent, "InputBoxTemplate")
-            input:SetPoint("TOPLEFT", 148, y)
-            input:SetSize(72, 24)
+            local y = 48 + (index - 1) * 46
+            ui.Label(panel, field.label, 14, y + 7, 110)
+            local input = CreateFrame("EditBox", nil, panel, "InputBoxTemplate")
+            input:SetPoint("TOPLEFT", 143, -y)
+            input:SetSize(78, 28)
             input:SetAutoFocus(false)
             input:SetNumeric(true)
             input:SetMaxLetters(#tostring(field.max))
             inputs[field.key] = input
 
+            input:SetScript("OnTextChanged", function(self, userInput)
+                if userInput then self.dirty = true end
+            end)
             local function restore()
-                input:ClearFocus()
+                input.dirty = nil
                 input:SetText(db and tostring(db[field.key]) or "")
             end
             local function apply()
+                if not input.dirty then return end
                 if db then db[field.key] = thresholdValue(input:GetText(), field, db[field.key]) end
                 restore()
+                if parent:IsVisible() then inspect() end
             end
-            input:SetScript("OnEnterPressed", apply)
-            input:SetScript("OnEscapePressed", restore)
-            local button = CreateFrame("Button", nil, parent, "UIPanelButtonTemplate")
-            button:SetPoint("TOPLEFT", 232, y)
-            button:SetSize(62, 24)
-            button:SetText("应用")
-            button:SetScript("OnClick", apply)
-            label(field.hint, 307, y - 6, "GameFontHighlightSmall")
+            input:SetScript("OnEnterPressed", function()
+                apply()
+                input:ClearFocus()
+            end)
+            input:SetScript("OnEscapePressed", function()
+                restore()
+                input:ClearFocus()
+            end)
+            input:SetScript("OnEditFocusLost", apply)
+            input:SetScript("OnHide", apply)
+            ui.Label(panel, field.hint, 247, y + 8, 408, "muted")
         end
     end
-    label("填 0 关闭该项。普通背包空格不含箭袋和专业包。", 20, isHunter and -250 or -211, "GameFontHighlightSmall")
+    ui.Label(parent, "每次到访最多提醒一次。普通背包空格不含箭袋和专业包。", 26,
+        isHunter and 443 or 397, 650, "muted")
 
     return function()
+        inspect()
         enabled:SetChecked(db and db.enabled or false)
-        for key, input in pairs(inputs) do input:SetText(db and tostring(db[key]) or "") end
+        for key, input in pairs(inputs) do
+            if not input.dirty then input:SetText(db and tostring(db[key]) or "") end
+        end
     end
 end)

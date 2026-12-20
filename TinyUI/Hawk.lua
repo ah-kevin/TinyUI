@@ -4,7 +4,7 @@
 local _, class = UnitClass("player")
 if class ~= "HUNTER" then return end
 
-local ADDON_TITLE = "召唤雄鹰计时"
+local ADDON_TITLE = "召唤雄鹰"
 local HAWK_DURATION = 18
 local MAX_HAWKS = 2
 local HAWK_ICON = 132158
@@ -338,22 +338,10 @@ local function ApplyEnabled()
 end
 
 local function BuildSettings(options)
-    local function Label(text, y, font)
-        local line = options:CreateFontString(nil, "ARTWORK", font or "GameFontHighlight")
-        line:SetPoint("TOPLEFT", 20, y)
-        line:SetText(text)
-        return line
-    end
-
-    Label(ADDON_TITLE, -16, "GameFontNormalLarge")
-    Label("战斗中左键点击技能图标施放召唤雄鹰。每只雄鹰单独倒计时。", -48, "GameFontHighlightSmall")
-    local enabled = CreateFrame("CheckButton", nil, options, "UICheckButtonTemplate")
-    enabled:SetPoint("TOPLEFT", 16, -74)
-    local caption = enabled:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
-    caption:SetPoint("LEFT", enabled, "RIGHT", 2, 0)
-    caption:SetText("启用召唤雄鹰计时")
-    enabled:SetHitRectInsets(0, -caption:GetStringWidth() - 2, 0, 0)
-    enabled:SetScript("OnClick", function(self)
+    local ui = TinyUI.UI
+    local description = "战斗中点击技能图标施放，每只雄鹰单独倒计时。"
+    local hint = ui.Header(options, ADDON_TITLE, "角色独立", description)
+    local enabled = ui.Check(options, "启用召唤雄鹰计时", 388, 6, function(self)
         if not CanMove() then
             syncSettings()
             return
@@ -361,88 +349,74 @@ local function BuildSettings(options)
         db.enabled = not not self:GetChecked()
         ApplyEnabled()
     end)
-
-    local reset = CreateFrame("Button", nil, options, "UIPanelButtonTemplate")
-    reset:SetPoint("TOPLEFT", 210, -76)
-    reset:SetSize(130, 26)
-    reset:SetText("重置位置和大小")
-    reset:SetScript("OnClick", function()
+    local reset = ui.Button(options, "重置位置和大小", 554, 5, 138, function()
         if not CanMove() or not db.enabled then return end
         FinishDrag(false)
         db.size, db.x, db.top = DEFAULT_SIZE, DEFAULT_X, DEFAULT_TOP
         PositionPanel()
         syncSettings()
     end)
-    local hint = Label("", -117, "GameFontHighlightSmall")
+
+    local layout = ui.Panel(options, 12, 74, 416, 232)
+    ui.Label(layout, "计时框布局", 14, 12, 388, "section")
+    local preview = ui.Panel(options, 440, 74, 252, 232)
+    ui.Label(preview, "计时框预览", 14, 12, 224, "section")
+    ui.Label(preview, "脱战后打开本页即可预览。", 14, 43, 224)
+    ui.Label(preview, "按住 Shift 拖动预览框。", 14, 71, 224)
+    ui.Rule(preview, 14, 105, 224)
+    ui.Label(preview, "/hawk move", 14, 123, 224, "accent")
+    ui.Label(preview, "进入移动模式", 14, 146, 224, "muted")
+    ui.Label(preview, "/hawk lock", 14, 176, 224, "accent")
+    ui.Label(preview, "锁定计时框位置", 14, 199, 224, "muted")
 
     local syncing = false
-    local function AddSlider(title, key, y, valueFormat)
-        local label = Label("", y)
-        local slider = CreateFrame("Slider", nil, options)
-        slider:SetPoint("TOPLEFT", label, "BOTTOMLEFT", 0, -4)
-        slider:SetSize(320, 22)
-        slider:SetOrientation("HORIZONTAL")
-        slider:SetValueStep(1)
-        slider:SetObeyStepOnDrag(true)
-        slider:EnableMouse(true)
-
-        local track = slider:CreateTexture(nil, "BACKGROUND")
-        track:SetPoint("LEFT", 6, 0)
-        track:SetPoint("RIGHT", -6, 0)
-        track:SetHeight(4)
-        track:SetColorTexture(0.30, 0.55, 0.57, 1)
-        local thumb = slider:CreateTexture(nil, "ARTWORK")
-        thumb:SetTexture("Interface\\Buttons\\UI-SliderBar-Button-Horizontal")
-        thumb:SetSize(22, 22)
-        slider:SetThumbTexture(thumb)
-
-        local function UpdateLabel(value)
-            label:SetText(title .. "  " .. valueFormat:format(value))
-        end
-        slider:SetScript("OnValueChanged", function(_, value)
-            if syncing or not CanMove() or not db.enabled then return end
-            UpdateLabel(value)
+    local function AddSlider(title, key, y, low, high, format)
+        return ui.Slider(layout, title, 14, y, 388, low, high, 1, function(value)
+            return format:format(value)
+        end, function(value)
+            if syncing then return end
+            if not CanMove() or not db.enabled then
+                syncSettings()
+                return
+            end
             db[key] = value
             PositionPanel()
             if key == "size" then syncSettings() end
         end)
-        return slider, UpdateLabel
     end
 
-    local size, sizeLabel = AddSlider("计时框大小", "size", -158, "%.0f%%")
-    local horizontal, horizontalLabel = AddSlider("水平位置", "x", -222, "%+.0f")
-    local vertical, verticalLabel = AddSlider("垂直位置", "top", -286, "%+.0f")
+    local _, maxX, minTop, maxTop = GetLayoutBounds()
+    local size = AddSlider("计时框大小", "size", 45, MIN_SIZE, MAX_SIZE, "%.0f%%")
+    local horizontal = AddSlider("水平位置", "x", 105, -maxX, maxX, "%+.0f")
+    local vertical = AddSlider("垂直位置", "top", 165, minTop, maxTop, "%+.0f")
 
     syncSettings = function()
         if not settingsOpen or not db then return end
-        syncing = true
-        local editable = CanMove() and db.enabled
+        local outOfCombat = CanMove()
+        local editable = outOfCombat and db.enabled
         enabled:SetChecked(db.enabled)
-        enabled:SetEnabled(CanMove())
-        reset:SetEnabled(editable)
-        if not CanMove() then
-            hint:SetText("战斗中无法修改设置，请在脱战后调整。")
+        enabled:SetEnabled(outOfCombat)
+        reset:SetAvailable(editable, outOfCombat and "启用计时后可重置。" or "脱战后可重置。")
+        if not outOfCombat then
+            hint:SetText("战斗中可查看设置，脱战后可调整。")
         elseif not db.enabled then
             hint:SetText("计时已关闭。重新启用后会保留当前位置和大小。")
         elseif not castSpell then
             hint:SetText("当前天赋未学会召唤雄鹰，学会后自动显示计时框。")
         else
-            hint:SetText("按住 Shift 拖动预览框可调整位置。关闭设置后，仅在战斗中显示。")
+            hint:SetText(description)
         end
         panel:SetFrameStrata(editable and "TOOLTIP" or "MEDIUM")
-        local _, maxX, minTop, maxTop = GetLayoutBounds()
+        local _, nextMaxX, nextMinTop, nextMaxTop = GetLayoutBounds()
         size:SetEnabled(editable)
         horizontal:SetEnabled(editable)
         vertical:SetEnabled(editable)
-        size:SetMinMaxValues(MIN_SIZE, MAX_SIZE)
-        horizontal:SetMinMaxValues(-maxX, maxX)
-        vertical:SetMinMaxValues(minTop, maxTop)
-        size:SetValue(db.size)
-        horizontal:SetValue(math.max(-maxX, math.min(maxX, db.x or DEFAULT_X)))
-        vertical:SetValue(math.max(minTop, math.min(maxTop, db.top)))
-        sizeLabel(size:GetValue())
-        horizontalLabel(horizontal:GetValue())
-        verticalLabel(vertical:GetValue())
+        syncing = true
+        horizontal:SetMinMaxValues(-nextMaxX, nextMaxX)
+        vertical:SetMinMaxValues(nextMinTop, nextMaxTop)
+        size:SyncValue(db.size)
+        horizontal:SyncValue(math.max(-nextMaxX, math.min(nextMaxX, db.x or DEFAULT_X)))
+        vertical:SyncValue(math.max(nextMinTop, math.min(nextMaxTop, db.top)))
         syncing = false
     end
     options:SetScript("OnHide", function()

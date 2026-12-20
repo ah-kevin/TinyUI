@@ -10,6 +10,10 @@ local function widget(kind, name, parent)
     return item
 end
 CreateFrame = widget
+function methods:SetCheckedTexture(icon) self.checkedIcon = icon end
+function methods:SetDisabledCheckedTexture(icon) self.inactiveIcon = icon end
+function methods:SetMinMaxValues(low, high) self.low, self.high = low, high end
+function methods:GetMinMaxValues() return self.low, self.high end
 function methods:CreateTexture() return widget("Texture", nil, self) end
 function methods:CreateFontString() return widget("FontString", nil, self) end
 function methods:SetText(text) self.text = text; if self.scripts.OnTextChanged then self.scripts.OnTextChanged(self, false) end end
@@ -33,11 +37,23 @@ function methods:SetTexture(file) self.texture=file end
 function methods:SetTexCoord(...) self.uv={...} end
 function methods:SetVertexColor(...) self.tint={...} end
 function methods:SetColorTexture(...) self.color = {...} end
+function methods:SetFontString(font) self.fontString = font end
+function methods:GetFontString() return self.fontString end
+function methods:ClearFocus()
+    if self.scripts.OnEditFocusLost then self.scripts.OnEditFocusLost(self) end
+end
 function methods:SetTextColor(...) self.color = {...} end
 function methods:SetEnabled(v) self.enabled = v end
 function methods:SetShown(v) self.shown = v end
 function methods:Show() self.shown = true end
-function methods:Hide() self.shown = false end
+function methods:Hide()
+    self.shown = false
+    local function hide(w)
+        if w.scripts.OnHide then w.scripts.OnHide(w) end
+        for _, child in ipairs(w.children) do if child.shown then hide(child) end end
+    end
+    hide(self)
+end
 function methods:IsShown() return self.shown end
 function methods:IsVisible() return self.shown and (not self.parent or self.parent:IsVisible()) end
 function methods:IsMouseOver() return self.hover end
@@ -54,8 +70,8 @@ function methods:StartMoving() self.moving = true end
 function methods:StopMovingOrSizing() self.moving = false end
 for _, method in ipairs({"SetMovable","SetClampedToScreen","SetFrameStrata","EnableMouse","SetAllPoints",
     "RegisterForDrag","RegisterForClicks","SetShadowOffset","SetShadowColor","SetUserPlaced","SetHitRectInsets",
-    "SetMinMaxValues","SetValueStep","SetObeyStepOnDrag","SetAutoFocus","SetMaxLetters","SetCursorPosition",
-    "ClearFocus","SetOwner","AddLine"}) do methods[method] = function() end end
+    "SetValueStep","SetObeyStepOnDrag","SetAutoFocus","SetMaxLetters","SetCursorPosition",
+    "SetOwner","AddLine","SetWordWrap","SetJustifyH","SetOrientation","SetThumbTexture"}) do methods[method] = function() end end
 
 function wipe(t) for k in pairs(t) do t[k]=nil end; return t end
 function CopyTable(t) local r = {}; for k,v in pairs(t) do r[k]=type(v)=="table" and CopyTable(v) or v end; return r end
@@ -116,6 +132,7 @@ local function boot()
         if not page then page=widget("Frame",nil,UIParent); page.refresh=pages[id](page) end
         page:Show(); page.refresh(); return true
     end}
+    assert(loadfile("Widgets.lua"))("TinyUI",ns)
     assert(loadfile("ChannelBar/Themes.lua"))("TinyUI",ns)
     assert(loadfile("ChannelBar/Bar.lua"))("TinyUI",ns)
     assert(loadfile("ChannelBar/Settings.lua"))("TinyUI",ns)
@@ -137,9 +154,21 @@ local function click(w,mouse)
     w.scripts.OnClick(w, mouse or "LeftButton")
 end
 local function check(title,v) local w=control(title); w:SetChecked(v); click(w) end
-local function editBox() for _,w in ipairs(page.children) do if w.kind=="EditBox" then return w end end end
+local function editBox()
+    for _, w in ipairs(widgets) do
+        if w.kind == "EditBox" and w.parent and w.parent.parent == page then return w end
+    end
+end
 local function typeText(w,text) w.text=text; w.scripts.OnTextChanged(w,true) end
-local function sliderAt(x,y) for _,w in ipairs(page.children) do if w.kind=="Slider" and w.point[2]==x and w.point[3]==y then return w end end end
+local function sliderAfter(title)
+    for i, w in ipairs(widgets) do
+        if w.kind == "FontString" and w.text == title then
+            assert(widgets[i + 2].kind == "Slider")
+            return widgets[i + 2]
+        end
+    end
+    error("missing slider " .. title)
+end
 
 TinyUIDB={minimapAngle=123, channelBar={size=39}}
 QuickChannelsDB={size=39,hidden={PARTY=true}}
@@ -175,6 +204,26 @@ assert(page and control("7. 世界") and editBox().text=="7")
 typeText(editBox(),"世界招募"); fire("CHANNEL_UI_UPDATE"); flush(); assert(editBox().text=="世界招募")
 editBox().scripts.OnEnterPressed(editBox())
 world=findButton("CH:世界"); assert(world.text.text=="世界招募" and world.w>=world.text:GetStringWidth()+8)
+local edit = editBox()
+local previousLayouts = TinyUIChannelBar.sizeCalls
+typeText(edit, "  键盘失焦  ")
+edit:ClearFocus()
+assert(db.labels["CH:世界"]=="键盘失焦" and world.text.text=="键盘失焦")
+assert(TinyUIChannelBar.sizeCalls == previousLayouts + 1, "one layout for a focus save")
+edit:ClearFocus()
+assert(TinyUIChannelBar.sizeCalls == previousLayouts + 1, "repeated notification does not resave")
+typeText(edit, "放弃的别名")
+edit.scripts.OnEscapePressed(edit)
+assert(db.labels["CH:世界"]=="键盘失焦" and edit.text=="键盘失焦")
+typeText(edit, "切页保存")
+page:Hide()
+assert(db.labels["CH:世界"]=="切页保存" and world.text.text=="切页保存")
+TinyUI.OpenPage("channels")
+assert(edit.text=="切页保存")
+typeText(edit, "频道切换")
+click(control("7. 世界")); menuItems["队伍"]()
+assert(db.labels["CH:世界"]=="频道切换" and edit.text=="队", "save under the previous channel id")
+click(control("队伍")); menuItems["7. 世界"]()
 worldID=4; fire("CHANNEL_UI_UPDATE"); flush(); click(findButton("CH:世界")); assert(opened[1]=="/4 找一位治疗")
 check("显示这个按钮",false); assert(not findButton("CH:世界"))
 check("显示这个按钮",true); assert(findButton("CH:世界"))
@@ -188,7 +237,7 @@ check("使用游戏聊天字体",true); check("文字描边",true); assert(party
 check("文字跟随频道色",false); click(control("文字颜色")); picker.swatchFunc()
 assert(party.text.color[1]==0.2 and party.text.color[3]==0.6); picker.cancelFunc(); assert(db.textColor[1]==1)
 click(control("背景颜色")); picker.swatchFunc(); assert(TinyUIChannelBar.background.color[2]==0.4)
-sliderAt(324,-232):SetValue(37); assert(TinyUIChannelBar.background.color[4]==0.37)
+sliderAfter("背景不透明度"):SetValue(37); assert(TinyUIChannelBar.background.color[4]==0.37)
 check("显示整条背景",false); assert(not TinyUIChannelBar.background.shown)
 UIParent:SetSize(150,900); fire("DISPLAY_SIZE_CHANGED"); flush()
 assert(TinyUIChannelBar.w<=150 and TinyUIChannelBar.h>40)

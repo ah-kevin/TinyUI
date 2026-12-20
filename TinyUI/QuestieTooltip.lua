@@ -58,17 +58,12 @@ hooksecurefunc(tracker, "Hide", hideDetails)
 hooksecurefunc(tracker, "Show", showDetails)
 
 function TinyUI.CreateQuestieTooltipToggle(parent, label)
-    local toggle = CreateFrame("CheckButton", nil, parent, "UICheckButtonTemplate")
-    toggle:SetSize(24, 24)
-    local caption = toggle:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
-    caption:SetPoint("LEFT", toggle, "RIGHT", 2, 0)
-    caption:SetText(label)
-    toggle:SetHitRectInsets(0, -caption:GetStringWidth() - 2, 0, 0)
-    toggle:SetChecked(enabled())
-    toggle:SetScript("OnClick", function(self)
+    local toggle = TinyUI.UI.Check(parent, label, 0, 0, function(self)
         TinyUIDB = TinyUIDB or {}
         TinyUIDB.questieTooltip = not not self:GetChecked()
         if not TinyUIDB.questieTooltip then hideDetails() end
     end)
+    toggle:ClearAllPoints()
+    toggle:SetChecked(enabled())
     return toggle
 end

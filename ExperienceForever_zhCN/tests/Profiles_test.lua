@@ -1,6 +1,6 @@
 -- Run from ExperienceForever_zhCN with the path to the upstream addon as argument 1.
 local upstream = arg[1] or "../ExperienceForever"
-local guid, login, opened
+local guid, login, opened, frames
 function UnitGUID() return guid end
 function UnitNameUnmodified() return "同名", guid == "A" and "猎人" or "法师" end
 function UnitName() return "同名" end
@@ -17,11 +17,16 @@ function CopyTable(t)
 end
 local function noop() end
 function CreateFrame()
-    return {
-        RegisterEvent = function(self, event) if event == "PLAYER_LOGIN" then login = self end end,
-        SetScript = function(self, event, callback) self[event] = callback end,
-        UnregisterAllEvents = noop,
-    }
+    local frame = { events = {} }
+    function frame:RegisterEvent(event)
+        self.events[event] = true
+        if event == "PLAYER_LOGIN" then login = self end
+    end
+    function frame:UnregisterEvent(event) self.events[event] = nil end
+    function frame:UnregisterAllEvents() self.events = {} end
+    function frame:SetScript(event, callback) self[event] = callback end
+    frames[#frames + 1] = frame
+    return frame
 end
 Settings = { OpenToCategory = function(id) opened = id end }
 UIParent = {}
@@ -31,12 +36,16 @@ local defaults = { global = {
     xpPerKill = 0, repLearned = {}, repSamples = {}, showPetBar = true,
 } }
 local saved = {global = {barWidth = 630, xpPerKill = 65, showPetBar = false}}
-local addon, registry, db, mode, copy, shared
+local addon, registry, db, mode, copy, shared, minimapWrites
+local savedMigration
+C_AddOns = { GetAddOnMetadata = noop }
+AddonCompartmentFrame = { RegisterAddon = noop }
 local function loadLibrary(path)
     dofile(upstream .. "/Libs/" .. path .. ".lua")
 end
 local function start(id)
-    guid = id
+    guid, frames = id, {}
+    ExperienceForeverZhCNMinimapMigrated = nil
     LibStub = nil
     loadLibrary("LibStub/LibStub")
     loadLibrary("CallbackHandler-1.0/CallbackHandler-1.0")
@@ -57,13 +66,37 @@ local function start(id)
         end,
     }
     addon = {
-        db = shared, optionsPage = 10, MainFrame = frame, MinimapButton = { SetShown = noop },
+        db = shared, optionsPage = 10, MainFrame = frame,
+        MinimapButton = { SetShown = noop, HookScript = noop, GetScript = function() return noop end },
         ApplyFontSettings = noop, UpdateBarTextures = noop, UpdateBarColors = noop,
         UpdateMinimapButtonPosition = noop, UpdateDefaultBarState = noop, Update = noop, Print = noop,
     }
-    local patch, options = {}, {args = {}}
+    local aceAddon = LibStub:NewLibrary("AceAddon-3.0", 1)
+    function aceAddon:GetAddon() return addon end
+    local patch = {}
+    local options = { type = "group", args = {
+        showMinimap = { type = "toggle", name = "Show Minimap Icon", set = function(_, enabled)
+            minimapWrites = minimapWrites + 1
+            addon.db.global.minimap.hide = not enabled
+        end },
+    } }
+    minimapWrites = 0
+    registry:RegisterOptionsTable("ExperienceForever", options)
+    assert(loadfile("Translations.lua"))("ExperienceForever_zhCN", patch)
     assert(loadfile("Profiles.lua"))("ExperienceForever_zhCN", patch)
-    patch.RegisterProfiles(addon, options, registry)
+    assert(loadfile("Main.lua"))("ExperienceForever_zhCN", patch)
+    assert(minimapWrites == 0 and not ExperienceForeverZhCNMinimapMigrated)
+    ExperienceForeverZhCNMinimapMigrated = savedMigration
+    for _, listener in ipairs(frames) do
+        if listener.events.ADDON_LOADED then
+            listener:OnEvent("ADDON_LOADED", "UnrelatedAddon")
+            assert(minimapWrites == 0)
+            listener:OnEvent("ADDON_LOADED", "ExperienceForever_zhCN")
+            assert(not listener.events.ADDON_LOADED)
+        end
+    end
+    assert(minimapWrites == (savedMigration and 0 or 1))
+    assert(ExperienceForeverZhCNMinimapMigrated == true)
     login:OnEvent("PLAYER_LOGIN")
     if not guid then
         assert(not options.args.manageProfiles)
@@ -80,10 +113,14 @@ end
 local function logout()
     db.frame:OnEvent("PLAYER_LOGOUT")
     saved, ExperienceForeverZhCNProfiles = CopyTable(saved), CopyTable(ExperienceForeverZhCNProfiles)
+    savedMigration = ExperienceForeverZhCNMinimapMigrated
 end
 
 start(nil)
 assert(not mode.get() and addon.db == shared and not next(ExperienceForeverZhCNProfiles))
+assert(shared.global.minimap.hide)
+local originalPage = registry:GetOptionsTable("ExperienceForever", "dialog", "AceConfigDialog-3.0")
+originalPage.args.showMinimap.set(nil, true)
 mode.set(nil, true)
 local a = addon.db.global
 assert(a.barWidth == 630 and not a.showPetBar and a.xpPerKill == 0)
@@ -100,7 +137,7 @@ logout()
 assert(saved.global.barWidth == 650 and saved.global.xpPerKill == 65)
 assert(ExperienceForeverZhCNProfiles.A.global.slots.left[1] == nil)
 start("B")
-assert(not mode.get() and addon.db.global.barWidth == 650)
+assert(not mode.get() and addon.db.global.barWidth == 650 and not shared.global.minimap.hide)
 mode.set(nil, true)
 local b = addon.db.global
 b.xpPerKill, b.repLearned.foo, b.repSamples.foo = 42, 5, { 5 }
@@ -115,6 +152,7 @@ mode.set(nil, false)
 logout()
 start("A")
 assert(mode.get() and addon.db.global.slots.left[2] == "xp" and addon.db.global.repLearned.foo == 9)
+assert(addon.db.global.minimap.hide and not shared.global.minimap.hide)
 assert(addon.MainFrame.point == "CENTER" and addon.MainFrame.y == 4)
 copy.source.set(nil, "shared")
 assert(copy.apply.confirm():find("共享配置"))
@@ -130,4 +168,4 @@ start("B")
 assert(not mode.get() and addon.db.global.slots.left[2] == "level")
 mode.set(nil, true)
 assert(addon.db.global.slots.left[2] == "other" and addon.db.global.xpPerKill == 42)
-print("PASS shared and personal settings, copy isolation, AceDB logout and character changes")
+print("PASS shared and personal settings, copy isolation, AceDB logout, character changes and one-time minimap migration")

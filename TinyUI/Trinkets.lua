@@ -549,12 +549,25 @@ local function saveMountSwap(character, option, swap)
     if not next(swaps) then db.mountSwaps[character] = nil end
 end
 
-local function releaseMountSlot(character, option, overridden)
+-- A ride can alternate between the carrot and the buckle. Keep manually
+-- selected slots separate from the current automatic swap, even across reload.
+local function protectRideSlot(character, slot)
+    local swaps = db.mountSwaps[character]
+    local protected = swaps and swaps.rideSlots or {}
+    protected[slot] = true
+    saveMountSwap(character, "rideSlots", protected)
+end
+
+local function releaseMountSlot(character, option, overridden, selectedSlot)
     local keep
     if overridden then
         if option == "mountEnabled" then
-            local target = travelItem(riding())
-            if target then keep = { overridden = true, overrideItem = target } end
+            local mounted = riding()
+            local target = travelItem(mounted)
+            local swaps = db.mountSwaps[character]
+            local swap = swaps and swaps.mountEnabled
+            if mounted then protectRideSlot(character, selectedSlot or (swap and swap.slot) or db.mountSlot) end
+            if target == postalId then keep = { overridden = true, overrideItem = target } end
         elseif riding() and db[option] then
             keep = { overridden = true }
         end
@@ -576,7 +589,9 @@ local function manualOverride(character, slot)
     local swaps = db.mountSwaps[character]
     local travel = swaps and swaps.mountEnabled
     if slot == (travel and travel.slot or db.mountSlot) or (not travel and travelItem(riding()) == postalId) then
-        releaseMountSlot(character, "mountEnabled", true)
+        releaseMountSlot(character, "mountEnabled", true, slot)
+    elseif riding() then
+        protectRideSlot(character, slot)
     end
 end
 
@@ -667,12 +682,17 @@ end
 
 local function reconcileGear(character, mounted, changedSlot, travel)
     local swaps = db.mountSwaps[character] or {}
+    if not mounted and swaps.rideSlots then saveMountSwap(character, "rideSlots", nil) end
     for _, gear in ipairs(mountGear) do
         local option = gear.option
         local swap = swaps[option]
         if swap and swap.overridden then
             if gear == travelGear then
-                if travel ~= (swap.overrideItem or carrotId) then saveMountSwap(character, option, nil) end
+                -- Older saves only remembered the overridden travel item.
+                if mounted and (swap.overrideItem or carrotId) == carrotId then
+                    protectRideSlot(character, swap.slot or db.mountSlot)
+                end
+                if swap.overrideItem ~= postalId or travel ~= postalId then saveMountSwap(character, option, nil) end
             elseif not mounted then
                 saveMountSwap(character, option, nil)
             end
@@ -708,7 +728,7 @@ end
 
 -- When switching from the carrot, protect what was originally under it.
 -- A missing item description must not make an active trinket look passive.
-local function postalSlot(swap)
+local function postalSlot(swap, protected)
     local bestSlot, bestRank
     local activeCount = 0
     postal.bothActive = false
@@ -731,6 +751,7 @@ local function postalSlot(swap)
             postal.loading[id] = true
             C_Item.RequestLoadItemDataByID(id)
         end
+        if protected and protected[slot.id] then rank = nil end
         if rank and (not bestRank or rank < bestRank or (rank == bestRank and slot.id == db.mountSlot)) then
             bestSlot, bestRank = slot.id, rank
         end
@@ -745,14 +766,17 @@ local function applyMountGear(character, mounted, gear, travel)
     local swap = swaps and swaps[option]
     local isTrinket = gear == travelGear
     local wanted = mounted and db[option]
-    if isTrinket then wanted = travel ~= nil end
+    local protected = isTrinket and swaps and swaps.rideSlots
+    if isTrinket then
+        wanted = travel ~= nil and not (travel == carrotId and protected and protected[db.mountSlot])
+    end
     if gear.failed or (not swap and not wanted) then return end
     if swap and (swap.overridden or swap.awaiting) then return end
     if swap and wanted and not swap.restoreRequested and (not isTrinket or swap.equipped == travel) then return end
 
     local targetSlot = gear.slot or db.mountSlot
     if isTrinket and travel == postalId and not (swap and swap.restoreRequested) then
-        targetSlot = postalSlot(swap)
+        targetSlot = postalSlot(swap, protected)
         if not targetSlot and not swap then return end
     end
     local slot = swap and swap.slot or targetSlot
@@ -876,7 +900,7 @@ local function mountStatus(gear)
         ridingName = bag and itemName(target) or "未找到"
     end
     local restoreText = "—"
-    if swap and swap.overridden then
+    if (swap and swap.overridden) or (not swap and swaps and swaps.rideSlots and swaps.rideSlots[slot]) then
         restoreText = "已手动更换"
     elseif swap and swap.awaiting then
         restoreText = "等待换装确认"
@@ -961,6 +985,11 @@ events:SetScript("OnEvent", function(self, event, argument, success)
         syncEquipment(argument)
         queueEquipmentRefresh()
     elseif event == "PLAYER_MOUNT_DISPLAY_CHANGED" or event == "PLAYER_ENTERING_WORLD" then
+        -- Equipment work may be deferred across an entire dismount/remount.
+        if not riding() then
+            local character = currentCharacter()
+            if character then saveMountSwap(character, "rideSlots", nil) end
+        end
         for _, gear in ipairs(mountGear) do
             gear.failed, gear.missing = nil, nil
         end
@@ -997,97 +1026,111 @@ end)
 
 TinyUI.RegisterPage("trinkets", "饰品条", function(parent)
     settingsPage = parent
-    local function label(text, x, y, font, width)
-        local line = parent:CreateFontString(nil, "ARTWORK", font or "GameFontHighlight")
-        line:SetPoint("TOPLEFT", x, y)
-        line:SetText(text)
-        if width then
-            line:SetWidth(width)
-            line:SetJustifyH("LEFT")
-            line:SetWordWrap(false)
+    local ui = TinyUI.UI
+    local subtitle = ui.Header(parent, "饰品条", "账号共享", "")
+    local enabled = ui.Check(parent, "启用饰品条", 566, 6, function(self)
+        if not InCombatLockdown() and bar then
+            db.enabled = not not self:GetChecked()
+            applyVisibility()
         end
-        return line
-    end
-
-    local function button(text, x, y, width, click)
-        local control = CreateFrame("Button", nil, parent, "UIPanelButtonTemplate")
-        control:SetPoint("TOPLEFT", x, y)
-        control:SetSize(width, 26)
-        control:SetText(text)
-        control:SetScript("OnClick", click)
-        return control
-    end
-
-    local function checkbox(text, x, y, click)
-        local control = CreateFrame("CheckButton", nil, parent, "UICheckButtonTemplate")
-        control:SetPoint("TOPLEFT", x, y)
-        local caption = control:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
-        caption:SetPoint("LEFT", control, "RIGHT", 2, 0)
-        caption:SetText(text)
-        control:SetHitRectInsets(0, -caption:GetStringWidth() - 2, 0, 0)
-        control:SetScript("OnClick", click)
-        return control
-    end
-
-    label("饰品条", 20, -16, "GameFontNormalLarge")
-    label("左键使用，右键点按更换。战斗中可预选，脱战后自动换上。", 20, -47, "GameFontHighlightSmall")
-    label("菜单内 Shift+左键切换收藏。脱战且未锁定时，右键拖动移动饰品条。", 20, -65, "GameFontHighlightSmall")
-
-    label("外观", 20, -96, "GameFontNormal")
-    local enabled = checkbox("启用饰品条", 16, -118, function(self)
-        if InCombatLockdown() or not bar then refreshSettings(); return end
-        db.enabled = not not self:GetChecked()
-        applyVisibility()
         refreshSettings()
     end)
-    local locked = checkbox("锁定位置", 170, -118, function(self)
-        if InCombatLockdown() or not bar then refreshSettings(); return end
-        db.locked = not not self:GetChecked()
-        if db.locked then stopDrag() end
+
+    local pages, selected = {}, 1
+    for index = 1, 3 do
+        local frame = CreateFrame("Frame", nil, parent)
+        frame:SetSize(680, 478)
+        frame:SetPoint("TOPLEFT", 12, -118)
+        pages[index] = frame
+    end
+    local selectTab = ui.Tabs(parent, { "饰品条设置", "骑乘换装", "海加尔扣环" }, 12, 74, 680, function(index)
+        selected = index
+        for i, frame in ipairs(pages) do frame:SetShown(i == index) end
         refreshSettings()
     end)
-    local move = button("移动位置", 344, -119, 90, function()
-        if InCombatLockdown() or not (bar and db.enabled) or db.locked then return end
-        dragHandle:Show()
+
+    -- Long item names can wrap to a second line. Keep the full text available on hover.
+    local function itemCell(panel, x, y, width)
+        local cell = CreateFrame("Frame", nil, panel)
+        cell:SetPoint("TOPLEFT", x, -y)
+        cell:SetSize(width, 38)
+        cell:EnableMouse(true)
+        local name = ui.Label(cell, "", 0, 0, width)
+        name:SetHeight(38)
+        name:SetJustifyV("TOP")
+        cell:SetScript("OnEnter", function(self)
+            local text = name:GetText()
+            if not text or text == "—" or (name.IsTruncated and not name:IsTruncated()) then return end
+            GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+            GameTooltip:SetText(text)
+            GameTooltip:Show()
+        end)
+        cell:SetScript("OnLeave", function(self)
+            if GameTooltip:IsOwned(self) then GameTooltip:Hide() end
+        end)
+        return name
+    end
+
+    local equipment = ui.Panel(pages[1], 0, 0, 680, 164)
+    ui.Label(equipment, "当前装备", 186, 19, 180, "section")
+    local keySettings = ui.Button(equipment, "打开快捷键设置", 520, 12, 144, function()
+        if InCombatLockdown() then return end
         TinyUI.Close()
+        Settings.OpenToCategory(Settings.KEYBINDINGS_CATEGORY_ID, BINDING_HEADER_TINYUITRINKETS)
     end)
-    local reset = button("重置位置", 446, -119, 90, function()
-        if InCombatLockdown() or not (bar and db.enabled) or db.locked then return end
-        stopDrag()
-        db.x, db.y = defaultX, defaultY
-        position(defaultX, defaultY)
-    end)
+    ui.Rule(equipment, 186, 50, 478)
+    local icons, names, keys = {}, {}, {}
+    for i, slot in ipairs(slots) do
+        icons[i] = equipment:CreateTexture(nil, "ARTWORK")
+        icons[i]:SetTexCoord(0.07, 0.93, 0.07, 0.93)
+        local y = 66 + (i - 1) * 46
+        ui.Label(equipment, slot.label, 186, y, 76, "muted")
+        names[i] = itemCell(equipment, 266, y, 228)
+        keys[i] = ui.Label(equipment, "", 510, y, 154, "accent")
+    end
 
-    local vertical = checkbox("竖向排列", 16, -157, function(self)
-        if InCombatLockdown() or not bar then refreshSettings(); return end
-        db.vertical = not not self:GetChecked()
-        stopDrag()
-        layoutBar()
+    local function refreshPreview()
+        local size = db.iconSize
+        for i, slot in ipairs(slots) do
+            local offset = (i - 1.5) * (size + gap)
+            local icon = icons[i]
+            icon:ClearAllPoints()
+            icon:SetSize(size, size)
+            icon:SetPoint("CENTER", equipment, "TOPLEFT", 90 + (db.vertical and 0 or offset),
+                -82 - (db.vertical and offset or 0))
+            local texture = GetInventoryItemTexture("player", slot.id)
+            icon:SetTexture(texture or emptyIcon)
+            icon:SetDesaturated(not texture or not db.enabled)
+            names[i]:SetText(itemName(GetInventoryItemID("player", slot.id) or false))
+            local first, second = GetBindingKey(slot.binding)
+            local text = first and GetBindingText(first, "KEY_") or "未绑定"
+            if second then text = text .. " / " .. GetBindingText(second, "KEY_") end
+            keys[i]:SetText(text)
+        end
+    end
+
+    local appearance = ui.Panel(pages[1], 0, 176, 680, 194)
+    ui.Label(appearance, "外观与位置", 16, 16, 180, "section")
+    local iconSize = ui.Slider(appearance, "图标大小", 16, 55, 262, minIconSize, maxIconSize, 1,
+        function(value) return ("%d 像素"):format(value) end, function(value)
+            if InCombatLockdown() or not bar then return end
+            local size = clampIconSize(value)
+            if db.iconSize == size then return end
+            db.iconSize = size
+            stopDrag()
+            layoutBar()
+            refreshPreview()
+        end)
+    local vertical = ui.Check(appearance, "竖向排列", 328, 62, function(self)
+        if not InCombatLockdown() and bar then
+            db.vertical = not not self:GetChecked()
+            stopDrag()
+            layoutBar()
+        end
         refreshSettings()
     end)
-    label("图标大小", 170, -165)
-    local iconSizeText = label("", 407, -165, "GameFontHighlightSmall")
-    local iconSize = CreateFrame("Slider", nil, parent, "OptionsSliderTemplate")
-    iconSize:SetPoint("TOPLEFT", 240, -163)
-    iconSize:SetSize(155, 17)
-    iconSize:SetMinMaxValues(minIconSize, maxIconSize)
-    iconSize:SetValueStep(1)
-    iconSize:SetObeyStepOnDrag(true)
-    for _, key in ipairs({ "Low", "High", "Text" }) do
-        if iconSize[key] then iconSize[key]:SetText("") end
-    end
-    iconSize:SetScript("OnValueChanged", function(_, value)
-        if InCombatLockdown() or not bar then return end
-        value = clampIconSize(value)
-        if db.iconSize == value then return end
-        db.iconSize = value
-        stopDrag()
-        layoutBar()
-        iconSizeText:SetText(tostring(value))
-    end)
-
-    label("列表弹出位置", 474, -165)
-    local menuPosition = button("", 576, -159, 90, function(owner)
+    ui.Label(appearance, "列表弹出位置", 470, 68, 100)
+    local menuPosition = ui.Button(appearance, "", 574, 61, 90, function(owner)
         if not db or InCombatLockdown() then return end
         MenuUtil.CreateContextMenu(owner, function(_, menu)
             for _, key in ipairs(menuPositionOrder) do
@@ -1100,44 +1143,46 @@ TinyUI.RegisterPage("trinkets", "饰品条", function(parent)
             end
         end)
     end)
-
-    label("快捷键", 20, -210, "GameFontNormal")
-    local keys = {}
-    for i, slot in ipairs(slots) do
-        local y = -238 - (i - 1) * 28
-        label("使用" .. slot.label, 20, y)
-        keys[i] = label("", 172, y, nil, 240)
-    end
-    local keySettings = button("打开快捷键设置", 430, -232, 132, function()
-        if InCombatLockdown() then return end
-        TinyUI.Close()
-        Settings.OpenToCategory(Settings.KEYBINDINGS_CATEGORY_ID, BINDING_HEADER_TINYUITRINKETS)
+    ui.Rule(appearance, 16, 115, 648)
+    local locked = ui.Check(appearance, "锁定位置", 16, 137, function(self)
+        if not InCombatLockdown() and bar then
+            db.locked = not not self:GetChecked()
+            if db.locked then stopDrag() end
+        end
+        refreshSettings()
     end)
-    local keyStatus = label("", 430, -268, "GameFontHighlightSmall")
+    local moveHint = ui.Label(appearance, "", 148, 144, 268, "muted")
+    local move = ui.Button(appearance, "移动位置", 432, 136, 110, function()
+        if InCombatLockdown() or not (bar and db.enabled) or db.locked then return end
+        dragHandle:Show()
+        TinyUI.Close()
+    end, "primary")
+    local reset = ui.Button(appearance, "重置位置", 554, 136, 110, function()
+        if InCombatLockdown() or not (bar and db.enabled) or db.locked then return end
+        stopDrag()
+        db.x, db.y = defaultX, defaultY
+        position(defaultX, defaultY)
+    end)
+    ui.Label(pages[1], "使用与预选", 14, 393, 200, "section")
+    ui.Label(pages[1], "左键使用，右键更换。战斗中可预选，脱战后换上。再次右键可取消预选。", 14, 422, 650, "muted")
+    ui.Label(pages[1], "在更换列表中按住 Shift 左键点击饰品，可收藏或取消收藏。收藏的饰品排在最前。", 14, 447, 650, "muted")
 
-    label("自动换装", 20, -315, "GameFontNormal")
-    label("胡萝卜槽位", 174, -316)
-    label("当前装备", 207, -355, "GameFontNormal")
-    label("骑乘装备", 365, -355, "GameFontNormal")
-    label("待恢复", 526, -355, "GameFontNormal")
+    local ridingOptions = ui.Panel(pages[2], 0, 0, 680, 188)
+    ui.Label(ridingOptions, "上马时自动换装", 16, 16, 220, "section")
     local mountChecks, mountRows = {}, {}
     for index, gear in ipairs(mountGear) do
         local option = gear.option
-        local y = -378 - (index - 1) * 32
-        mountChecks[option] = checkbox(gear.label or "上马换胡萝卜", 16, y, function(self)
+        local y = 49 + (index - 1) * 44
+        mountChecks[option] = ui.Check(ridingOptions, gear.label or "上马换胡萝卜", 16, y, function(self)
             if not InCombatLockdown() and db then
                 db[option] = not not self:GetChecked()
                 queueEquipmentRefresh()
             end
             refreshSettings()
         end)
-        mountRows[index] = {
-            current = label("", 207, y - 8, "GameFontHighlightSmall", 148),
-            riding = label("", 365, y - 8, "GameFontHighlightSmall", 151),
-            restore = label("", 526, y - 8, "GameFontHighlightSmall", 144),
-        }
     end
-    local mountSlot = button("", 267, -309, 108, function(owner)
+    ui.Label(ridingOptions, "胡萝卜槽位", 228, 55, 120, "muted")
+    local mountSlot = ui.Button(ridingOptions, "", 332, 48, 130, function(owner)
         if not db or InCombatLockdown() then return end
         MenuUtil.CreateContextMenu(owner, function(_, menu)
             for _, slot in ipairs(slots) do
@@ -1150,64 +1195,84 @@ TinyUI.RegisterPage("trinkets", "饰品条", function(parent)
             end
         end)
     end)
-    local restore = button("恢复原装备", 526, -309, 128, function()
+    ui.Label(ridingOptions, "需带骑乘附魔的手套", 228, 99, 420, "muted")
+    ui.Label(ridingOptions, "需装有秘银马刺的靴子", 228, 143, 420, "muted")
+
+    local summary = ui.Panel(pages[2], 0, 200, 680, 274)
+    ui.Label(summary, "换装状态", 16, 17, 180, "section")
+    local restore = ui.Button(summary, "恢复原装备", 532, 10, 132, function()
         if not db or InCombatLockdown() then return end
         restoreMountGear()
         refreshSettings()
-    end)
-    restore:SetEnabled(false)
-    label("手套需骑乘附魔，靴子需秘银马刺。战斗中会等脱战后再换装。", 20, -478, "GameFontHighlightSmall")
-    label("海加尔邮政扣环", 20, -510, "GameFontNormal")
-    local postalStatus = label("", 175, -511, "GameFontHighlightSmall", 488)
+    end, "primary")
+    ui.Label(summary, "部位", 16, 58, 66, "muted")
+    ui.Label(summary, "当前装备", 90, 58, 182, "muted")
+    ui.Label(summary, "骑乘装备", 286, 58, 182, "muted")
+    ui.Label(summary, "待恢复", 482, 58, 182, "muted")
+    ui.Rule(summary, 16, 82, 648)
+    for index, title in ipairs({ "饰品", "手套", "靴子" }) do
+        local y = 97 + (index - 1) * 46
+        ui.Label(summary, title, 16, y, 66, "muted")
+        mountRows[index] = {
+            current = itemCell(summary, 90, y, 182),
+            riding = itemCell(summary, 286, y, 182),
+            restore = itemCell(summary, 482, y, 182),
+        }
+    end
+    local restoreHint = ui.Label(summary, "", 16, 240, 648, "muted")
+
+    local buckle = ui.Panel(pages[3], 0, 0, 680, 108)
+    local buckleIcon = buckle:CreateTexture(nil, "ARTWORK")
+    buckleIcon:SetPoint("TOPLEFT", 18, -24)
+    buckleIcon:SetSize(60, 60)
+    buckleIcon:SetTexCoord(0.07, 0.93, 0.07, 0.93)
+    ui.Label(buckle, "海加尔邮政扣环", 100, 20, 326, "section")
+    local postalStatus = ui.Label(buckle, "", 100, 46, 554, "accent")
+    local condition = ui.Label(buckle, "", 100, 73, 554, "muted")
+    local conditions = ui.Panel(pages[3], 0, 120, 680, isHunter and 206 or 108)
+    ui.Label(conditions, "自动换上扣环的条件", 16, 16, 340, "section")
     local postalChecks = {}
+    local descriptions = {
+        "持续游泳约 1.5 秒换上，离水约 3 秒后再判断是否换回。",
+        "未骑乘时，开启猎豹守护就换上。",
+        "未骑乘时，开启豹群守护就换上。",
+    }
     for i, option in ipairs(postalOptions) do
         if not option.spell or isHunter then
-            local key = option.key
-            postalChecks[key] = checkbox(option.label, 16 + (i - 1) * 158, -532, function(self)
+            local y = 54 + (i - 1) * 50
+            postalChecks[option.key] = ui.Check(conditions, option.label, 16, y, function(self)
                 if db and not InCombatLockdown() then
-                    db[key] = not not self:GetChecked()
+                    db[option.key] = not not self:GetChecked()
                     updatePostalWatch()
                     queueEquipmentRefresh()
                 end
                 refreshSettings()
             end)
+            ui.Label(conditions, descriptions[i], 186, y + 6, 472, "muted")
         end
     end
-    label("游泳约 1.5 秒换上，出水约 3 秒且无对应守护时换回。优先空槽，保留主动饰品。", 20, -572, "GameFontHighlightSmall")
+    local policyY = isHunter and 350 or 252
+    ui.Label(pages[3], "槽位与恢复", 14, policyY, 300, "section")
+    ui.Label(pages[3], "优先使用空槽，其次是被动饰品槽。两格都是主动饰品时保留原装备。", 14, policyY + 30, 648, "muted")
+    ui.Label(pages[3], "条件结束后恢复原装备。手动换下扣环后，同一条件持续期间不会再换上。", 14, policyY + 56, 648, "muted")
+    ui.Label(pages[3], "如需提前换回，请在「骑乘换装」中选择「恢复原装备」。", 14, policyY + 82, 648, "muted")
 
-    refreshSettings = function()
-        local combat = InCombatLockdown()
-        local editable = bar ~= nil and not combat
-        enabled:SetChecked(db and db.enabled or false)
-        enabled:SetEnabled(editable)
-        locked:SetChecked(db and db.locked or false)
-        locked:SetEnabled(editable)
-        vertical:SetChecked(db and db.vertical or false)
-        vertical:SetEnabled(editable)
-        iconSize:SetEnabled(editable)
-        local size = db and db.iconSize or defaultIconSize
-        iconSize:SetValue(size)
-        iconSizeText:SetText(tostring(size))
-        local canMove = editable and db.enabled and not db.locked
-        move:SetEnabled(canMove)
-        reset:SetEnabled(canMove)
-        menuPosition:SetEnabled(db ~= nil and not combat)
-        menuPosition:SetText(menuPositions[db and db.menuPosition or defaultMenuPosition].label)
-        keySettings:SetEnabled(not combat)
-        keyStatus:SetText(db and not db.enabled and "已关闭，按键暂不可用" or "")
-        for option, control in pairs(mountChecks) do
-            control:SetChecked(db and db[option] or false)
-            control:SetEnabled(db ~= nil and not combat)
-        end
-        mountSlot:SetEnabled(db ~= nil and not combat)
-        mountSlot:SetText(db and db.mountSlot == slots[1].id and slots[1].label or slots[2].label)
+    local function refreshBuckle(combat)
+        local _, _, _, _, icon = C_Item.GetItemInfoInstant(postalId)
+        buckleIcon:SetTexture(icon or "Interface\\Icons\\INV_Misc_QuestionMark")
+        buckleIcon:SetDesaturated(not postal.available)
         for key, checkbox in pairs(postalChecks) do
-            checkbox:SetChecked(db and db[key] or false)
-            checkbox:SetEnabled(db ~= nil and not combat)
+            checkbox:SetChecked(db[key])
+            checkbox:SetEnabled(not combat)
         end
         if combat then
             postalStatus:SetText("脱战后可修改设置。")
-        elseif not postal.available then
+            condition:SetText("脱战后按当时的状态换装。")
+            return
+        end
+        local swaps = db.mountSwaps[currentCharacter()]
+        local travel = swaps and swaps.mountEnabled
+        if not postal.available then
             postalStatus:SetText("未找到扣环，放入背包后自动识别。")
         elseif GetInventoryItemID("player", 13) == postalId then
             postalStatus:SetText("已装备在上方饰品槽")
@@ -1215,27 +1280,97 @@ TinyUI.RegisterPage("trinkets", "饰品条", function(parent)
             postalStatus:SetText("已装备在下方饰品槽")
         elseif postal.bothActive and travelItem(riding()) == postalId then
             postalStatus:SetText("两个槽位都是主动饰品，本次保留原装备。")
+        elseif travel and travel.overridden and travel.overrideItem == postalId then
+            postalStatus:SetText("已手动更换，本次保留你的选择。")
         else
             postalStatus:SetText("在背包中")
         end
-        local canRestore = false
-        if db and not combat and parent:IsVisible() then
-            for index, gear in ipairs(mountGear) do
-                local currentName, ridingItemName, restoreText, pending = mountStatus(gear)
-                local row = mountRows[index]
-                row.current:SetText(currentName or "—")
-                row.riding:SetText(ridingItemName or "—")
-                row.restore:SetText(restoreText or "—")
-                canRestore = canRestore or pending == true
-            end
-        end
-        restore:SetEnabled(canRestore)
-        for i, slot in ipairs(slots) do
-            local first, second = GetBindingKey(slot.binding)
-            local text = first and GetBindingText(first, "KEY_") or "未绑定"
-            if second then text = text .. " / " .. GetBindingText(second, "KEY_") end
-            keys[i]:SetText(text)
+        if not db.postalSwim and not (isHunter and (db.postalCheetah or db.postalPack)) then
+            condition:SetText("已关闭全部自动换装条件。")
+        elseif not postal.available then
+            condition:SetText("可提前选择换装条件。")
+        elseif postal.swimming then
+            condition:SetText("当前条件为游泳，优先于骑乘。")
+        elseif riding() then
+            condition:SetText("当前处于骑乘状态。")
+        elseif postal.aspect then
+            condition:SetText("当前已开启对应的猎人守护。")
+        else
+            condition:SetText("尚未满足换装条件。")
         end
     end
+
+    refreshSettings = function()
+        if not db then return end
+        local combat = InCombatLockdown()
+        local editable = bar ~= nil and not combat
+        enabled:SetChecked(db.enabled)
+        enabled:SetEnabled(editable)
+        if combat then
+            subtitle:SetText(db.enabled and bar and "战斗中暂停修改设置，仍可在饰品条上右键预选。"
+                or "战斗中暂停修改设置，脱战后可启用饰品条。")
+        elseif selected == 2 then
+            subtitle:SetText("下马时换回原装备。骑乘中手动换过的槽位会保留到下次上马。")
+        elseif selected == 3 then
+            subtitle:SetText(isHunter and "游泳优先于骑乘，骑乘优先于猎人守护。" or "游泳时优先使用扣环，骑乘换装会在离水后恢复。")
+        elseif not db.enabled then
+            subtitle:SetText("饰品条和使用快捷键已停用。骑乘换装和扣环仍按各自设置生效。")
+        else
+            subtitle:SetText("查看当前装备和快捷键，调整饰品条的外观与位置。")
+        end
+        if selected == 1 then
+            locked:SetChecked(db.locked)
+            locked:SetEnabled(editable)
+            vertical:SetChecked(db.vertical)
+            vertical:SetEnabled(editable)
+            iconSize:SetEnabled(editable)
+            iconSize:SyncValue(db.iconSize)
+            menuPosition:SetAvailable(not combat, "脱战后可修改列表方向。")
+            menuPosition:SetText(menuPositions[db.menuPosition].label)
+            keySettings:SetAvailable(not combat, "脱战后可修改快捷键。")
+            local reason
+            if combat then reason = "脱战后可移动。"
+            elseif not bar or not db.enabled then reason = "请先启用饰品条。"
+            elseif db.locked then reason = "请先取消锁定位置。" end
+            move:SetAvailable(not reason, reason)
+            reset:SetAvailable(not reason, reason)
+            moveHint:SetText(reason or "也可按住右键直接拖动饰品条。")
+            refreshPreview()
+        elseif selected == 2 then
+            for option, control in pairs(mountChecks) do
+                control:SetChecked(db[option])
+                control:SetEnabled(not combat)
+            end
+            mountSlot:SetAvailable(not combat, "脱战后可选择槽位。")
+            mountSlot:SetText(db.mountSlot == slots[1].id and slots[1].label or slots[2].label)
+            local canRestore, awaiting = false, false
+            if parent:IsVisible() then
+                local swaps = db.mountSwaps[currentCharacter()]
+                for index, gear in ipairs(mountGear) do
+                    local currentName, ridingItemName, restoreText, pending = "—", "—", "—", false
+                    if not combat then
+                        currentName, ridingItemName, restoreText, pending = mountStatus(gear)
+                        local swap = swaps and swaps[gear.option]
+                        if swap and swap.awaiting then awaiting = true end
+                    end
+                    local row = mountRows[index]
+                    row.current:SetText(currentName)
+                    row.riding:SetText(ridingItemName)
+                    row.restore:SetText(restoreText)
+                    canRestore = canRestore or pending == true
+                end
+            end
+            local reason
+            if combat then reason = "脱战后可查看并恢复装备。"
+            elseif pendingSwap then reason = "正在换装，请稍后再试。"
+            elseif not canRestore and awaiting then reason = "正在等待装备栏确认换装。"
+            elseif not canRestore then reason = "当前没有可恢复的装备。" end
+            restore:SetAvailable(canRestore, reason)
+            restoreHint:SetText(reason or "恢复所有自动换装的部位，手动换过的装备会保留。")
+        else
+            refreshBuckle(combat)
+        end
+    end
+    selectTab(1)
     return refreshSettings
 end)

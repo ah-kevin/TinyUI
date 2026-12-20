@@ -124,7 +124,21 @@ advance(13.3)
 fire("PLAYER_SWING", 2.8, 2)
 ns.ClockState(state)
 assert(not state.waiting and state.parity == 0, "a new shot must restart the clock")
-close(state.lateBy, 0.4, "recorded late-shot delay")
+close(state.lateBy, 0.5, "delay measured from 12.8 instead of the first frame after expiration")
+now = 16.42
+fire("PLAYER_SWING", 2.8, 2)
+close(ns.ClockState(state).lateBy, 0.32, "swing event before the first expired frame")
+now = 19.25
+fire("PLAYER_SWING", 2.8, 2)
+assert(not ns.ClockState(state).lateBy, "ignore normal jitter")
+advance(30)
+assert(not ns.ClockState(state).waiting, "a long frame stall must respect the original wait cap")
+fire("PLAYER_SWING", 2.8, 2)
+assert(not ns.ClockState(state).lateBy)
+fire("STOP_AUTOREPEAT_SPELL")
+now = 33.2
+fire("PLAYER_SWING", 2.8, 2)
+assert(not ns.ClockState(state).lateBy, "stopped shots cannot create a late reading")
 
 ns.SetEnabled(false)
 assert(not registered("PLAYER_SWING") and not registered("START_AUTOREPEAT_SPELL"))

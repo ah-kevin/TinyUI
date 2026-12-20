@@ -1,4 +1,4 @@
-local _, patch = ...
+local patchName, patch = ...
 local addonName = "ExperienceForever"
 if GetLocale() ~= "zhCN" then return end
 
@@ -136,9 +136,17 @@ if minimapButton then
         })
 
         local showMinimap = options and options.args and options.args.showMinimap
-        if not ExperienceForeverZhCNMinimapMigrated and showMinimap and type(showMinimap.set) == "function" then
-            showMinimap.set(nil, false)
-            ExperienceForeverZhCNMinimapMigrated = true
+        if showMinimap and type(showMinimap.set) == "function" then
+            -- The patch's saved marker is restored after its Lua files execute.
+            local migration = CreateFrame("Frame")
+            migration:RegisterEvent("ADDON_LOADED")
+            migration:SetScript("OnEvent", function(self, _, loadedAddon)
+                if loadedAddon ~= patchName then return end
+                self:UnregisterEvent("ADDON_LOADED")
+                if ExperienceForeverZhCNMinimapMigrated then return end
+                showMinimap.set(nil, false)
+                ExperienceForeverZhCNMinimapMigrated = true
+            end)
         end
     end
 end

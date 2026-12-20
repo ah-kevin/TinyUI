@@ -129,6 +129,28 @@ Case("manual upgrade respects protected slots, macros and items", function()
     Equal(w:ID(1), 102); Equal(w:ID(2), 101); Equal(w:ID(3), 3); Equal(w:ID(4), 42)
 end)
 
+Case("manual upgrade skips explicitly excluded spell IDs but resolves unknown ranks by name", function()
+    local w = World()
+    w:Spell(101, "射击", nil, false, true)
+    w:Spell(102, "射击")
+    w.names[100] = "射击"
+    w.bars[1], w.bars[2] = { "spell", 101 }, { "spell", 100 }
+    w:Start()
+    w.ns.Actions:UpgradeNow()
+    Equal(w:ID(1), 101)
+    Equal(w:ID(2), 102)
+end)
+
+Case("a same-name off-spec button does not suppress placement of a newly learned skill", function()
+    local w = World()
+    w:Spell(101, "射击", nil, false, true)
+    w.bars[1] = { "spell", 101 }
+    w:Start()
+    w:Spell(102, "射击"); w:Learn(102); w:Flush()
+    Equal(w:ID(1), 101)
+    Equal(w:ID(2), 102)
+end)
+
 Case("new spells use primary empty slot without moving existing actions", function()
     local w = World(); w.bars[1] = { "item", 42 }; w:Start()
     w:Spell(201, "震荡射击"); w:Learn(201); w:Flush()

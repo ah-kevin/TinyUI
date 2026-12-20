@@ -2,6 +2,7 @@
 local addon = assert(loadfile("Hawk.lua"))
 local frames, drivers, playerClass, knownSpell, combat, now, summons
 local core = assert(loadfile("Core.lua"))
+local widgets = assert(loadfile("Widgets.lua"))
 local methods = {}
 
 function CreateFrame(kind, name, parent)
@@ -18,6 +19,9 @@ end
 local function runScript(frame, name, ...)
     if frame.scripts[name] then frame.scripts[name](frame, ...) end
 end
+function methods:SetCheckedTexture(icon) self.checkedIcon = icon end
+function methods:SetDisabledCheckedTexture(icon) self.inactiveIcon = icon end
+function methods:SetVertexColor(...) self.tint = {...} end
 function methods:SetScript(name, callback) self.scripts[name] = callback end
 function methods:GetName() return self.name end
 function methods:RegisterEvent(event) self.events[event] = true end
@@ -25,14 +29,18 @@ methods.RegisterUnitEvent = methods.RegisterEvent
 function methods:UnregisterAllEvents() self.events = {} end
 function methods:CreateFontString() return CreateFrame("FontString", nil, self) end
 function methods:CreateTexture() return CreateFrame("Texture", nil, self) end
-function methods:SetText(text) self.text = text end
+function methods:SetFontString(label) self.label = label end
+function methods:SetText(text)
+    self.text = text
+    if self.label then self.label:SetText(text) end
+end
 function methods:GetStringWidth() return 100 end
 function methods:SetPoint(...) self.point = { ... } end
 function methods:GetPoint() return unpack(self.point or {}) end
 function methods:ClearAllPoints() self.point = nil end
 function methods:SetScale(scale) self.scale = scale end
 function methods:GetScale() return self.scale or 1 end
-function methods:GetWidth() return 1600 end
+function methods:GetWidth() return self.width or 1600 end
 function methods:GetHeight() return 900 end
 function methods:GetCenter() return 800, 450 end
 function methods:StartMoving() self.moving = true end
@@ -44,7 +52,13 @@ function methods:SetEnabled(enabled) self.enabled = not not enabled end
 function methods:IsEnabled() return self.enabled end
 function methods:SetChecked(checked) self.checked = not not checked end
 function methods:GetChecked() return self.checked end
+function methods:SetMinMaxValues(low, high)
+    self.minimum, self.maximum = low, high
+    if self.value then self:SetValue(self.value) end
+end
+function methods:GetMinMaxValues() return self.minimum, self.maximum end
 function methods:SetValue(value)
+    if self.minimum then value = math.max(self.minimum, math.min(self.maximum, value)) end
     if self.value ~= value then
         self.value = value
         runScript(self, "OnValueChanged", value)
@@ -76,11 +90,11 @@ function methods:Show() self:SetShown(true) end
 function methods:Hide() self:SetShown(false) end
 for _, method in ipairs({
     "SetSize", "SetWidth", "SetHeight", "SetClampedToScreen", "SetMovable", "RegisterForDrag",
-    "EnableMouse", "SetAllPoints", "SetColorTexture", "SetTexture", "SetDrawEdge", "SetDrawSwipe",
+    "EnableMouse", "SetAllPoints", "SetColorTexture", "SetTexture", "SetTexCoord", "SetVertexColor", "SetDrawEdge", "SetDrawSwipe",
     "SetHideCountdownNumbers", "SetMinimumCountdownDuration", "SetStatusBarTexture", "SetStatusBarColor",
-    "SetMinMaxValues", "SetFrameStrata", "RegisterForClicks", "SetHighlightTexture", "Clear",
+    "SetFrameStrata", "RegisterForClicks", "SetHighlightTexture", "Clear",
     "SetCooldownFromDurationObject", "SetOrientation", "SetValueStep", "SetObeyStepOnDrag",
-    "SetThumbTexture", "SetTextColor", "SetJustifyH", "SetHitRectInsets",
+    "SetThumbTexture", "SetTextColor", "SetJustifyH", "SetHitRectInsets", "SetWordWrap", "SetAlpha",
 }) do
     methods[method] = function() end
 end
@@ -145,6 +159,7 @@ local function boot(class, spell, saved, inCombat)
     TinyUIHawkFrame, TinyUIHawkCooldown, TinyUIHawkCastButton, SLASH_TINYUIHAWK1 = nil, nil, nil, nil
     UIParent = CreateFrame("Frame")
     core("TinyUI")
+    widgets("TinyUI")
     TinyUI.RegisterPage("overview", "插件总览", function() end)
     addon("TinyUI", TinyUI)
     fire("PLAYER_LOGIN")
@@ -187,6 +202,13 @@ assert(#checkboxes == 1 and #sliders == 3, "settings have one toggle and three s
 local enable = checkboxes[1]
 assert(enable:IsEnabled() and enable:GetChecked())
 assert(sliders[1]:GetValue() == 100 and sliders[2]:GetValue() == 250 and sliders[3]:GetValue() == -26)
+assert(hasText(TinyUISettingsWindow, "角色独立"), "settings identify their saved-variable scope")
+UIParent.width = 400
+fire("DISPLAY_SIZE_CHANGED")
+assert(sliders[2]:GetValue() == 97 and db.x == 250, "temporary layout bounds do not overwrite the saved position")
+UIParent.width = nil
+fire("DISPLAY_SIZE_CHANGED")
+assert(sliders[2]:GetValue() == 250 and db.x == 250, "saved position returns when layout bounds expand")
 sliders[1]:SetValue(125)
 assert(db.size == 125 and math.abs(panel:GetScale() - 1.25) < 0.001, "size slider rescales the tracker")
 local _, _, _, beforeX, beforeY = panel:GetPoint()
@@ -222,6 +244,9 @@ sliders[2]:SetValue(140)
 setCombat(true)
 assert(not enable:IsEnabled(), "the feature toggle is restricted to out-of-combat settings")
 for _, slider in ipairs(sliders) do assert(not slider:IsEnabled(), "layout is restricted to out of combat") end
+sliders[2]:SetValue(80)
+runScript(reset, "OnClick")
+assert(sliders[2]:GetValue() == 140 and db.x == 140 and db.size == 125, "combat rejects layout edits")
 assert(hasText(panel, "在场 0/2") and canCast(), "a trained hunter can click-cast in combat")
 summons[1] = now
 fire("PLAYER_TOTEM_UPDATE", 1)

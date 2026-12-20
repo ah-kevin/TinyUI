@@ -1,7 +1,7 @@
 ## Interface: 16001
 ## Title: Experience Forever 简体中文补丁
 ## Notes: 汉化 Experience Forever 的设置、经验条和提示，支持按角色保存和复制配置。
-## Version: 1.3.0
+## Version: 1.3.1
 ## Dependencies: ExperienceForever
 ## SavedVariables: ExperienceForeverZhCNMinimapMigrated, ExperienceForeverZhCNProfiles
 Translations.lua

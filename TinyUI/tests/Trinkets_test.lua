@@ -37,6 +37,11 @@ local function flushTimers()
     while #timers > 0 do table.remove(timers, 1)() end
 end
 local methods = {}
+function methods:SetCheckedTexture(icon) self.checkedIcon = icon end
+function methods:SetDisabledCheckedTexture(icon) self.inactiveIcon = icon end
+function methods:SetVertexColor(...) self.tint = {...} end
+function methods:SetMinMaxValues(low, high) self.low, self.high = low, high end
+function methods:GetMinMaxValues() return self.low, self.high end
 function methods:SetScript(name, fn) self.scripts[name] = fn end
 function methods:HookScript(name, fn)
     local previous = self.scripts[name]
@@ -72,7 +77,9 @@ function methods:Clear()
     self.cooldown = nil
 end
 function methods:SetShown(shown)
-    assert(not combat, "protected visibility change in combat")
+    if self == TinyUITrinketBar or self.template == "SecureActionButtonTemplate" then
+        assert(not combat, "protected visibility change in combat")
+    end
     self.shown = shown
 end
 function methods:Show() self.shown = true end
@@ -81,19 +88,26 @@ function methods:SetSize(width, height) self.width, self.height = width, height 
 function methods:GetWidth() return self.width end
 function methods:GetHeight() return self.height end
 function methods:SetText(text) self.text = text end
+function methods:GetText() return self.text end
+function methods:IsTruncated() return self.truncated end
+function methods:SetHeight(value) self.height = value end
+function methods:SetWidth(value) self.width = value end
 function methods:SetChecked(value) self.checked = value end
 function methods:GetChecked() return self.checked end
 function methods:SetEnabled(value) self.enabled = value end
 function methods:GetStringWidth() return 80 end
 function methods:ClearAllPoints() self.anchor = nil end
-function methods:IsVisible() return self.shown ~= false end
+function methods:IsVisible()
+    return self.shown ~= false and (not self.parent or self.parent:IsVisible())
+end
 function methods:SetValue(value)
     if self.value == value then return end
     self.value = value
     if self.scripts.OnValueChanged then self.scripts.OnValueChanged(self, value) end
 end
 for _, method in ipairs({ "SetFrameStrata", "SetClampedToScreen", "SetHighlightTexture", "SetHitRectInsets",
-    "SetWidth", "SetJustifyH", "SetWordWrap", "SetMinMaxValues", "SetValueStep", "SetObeyStepOnDrag",
+    "SetFontString", "SetOrientation", "SetThumbTexture", "SetTextColor", "SetAlpha", "EnableMouse",
+    "SetJustifyV", "SetJustifyH", "SetWordWrap",  "SetValueStep", "SetObeyStepOnDrag",
     "SetAllPoints", "SetColorTexture", "SetTexCoord", "SetHideCountdownNumbers" }) do
     methods[method] = function() end
 end
@@ -164,6 +178,7 @@ TinyUI = {
         page = build
     end,
 }
+assert(loadfile("Widgets.lua"))("TinyUI", {})
 UIParent = CreateFrame("Frame")
 UIParent:SetSize(720, 420)
 TinyUIDB = { chatChannels = { enabled = false }, trinkets = { x = 190, y = 95 } }
@@ -300,9 +315,9 @@ local function setCombat(value)
     fire(value and "PLAYER_REGEN_DISABLED" or "PLAYER_REGEN_ENABLED")
     flushTimers()
 end
-local function findText(text)
+local function findText(text, kind)
     for _, frame in ipairs(frames) do
-        if frame.text == text then return frame end
+        if frame.text == text and (not kind or frame.kind == kind) then return frame end
     end
 end
 
@@ -329,6 +344,29 @@ refresh()
 local checkbox = assert(findText("启用饰品条")).parent
 assert(checkbox.kind == "CheckButton")
 local keyButton = assert(findText("打开快捷键设置"))
+local barTab, mountTab, postalTab = assert(findText("饰品条设置")), assert(findText("骑乘换装")), assert(findText("海加尔扣环"))
+assert(keyButton:IsVisible() and not findText("恢复原装备"):IsVisible() and not findText("游泳时"):IsVisible())
+assert(findText("装备11815"):IsVisible() and findText("装备13965"):IsVisible())
+do
+    local label = findText("装备11815")
+    local cell = label.parent
+    local fullName = "名字很长的饰品，用于确认两行文字仍然无法显示完整时能读到全部内容"
+    GameTooltip = {
+        SetOwner = function(self, owner) self.owner = owner end,
+        IsOwned = function(self, owner) return self.owner == owner end,
+        SetText = function(self, value) self.text = value end,
+        Show = function(self) self.shown = true end,
+        Hide = function(self) self.shown = false end,
+    }
+    label.truncated = true
+    label:SetText(fullName)
+    cell.scripts.OnEnter(cell)
+    assert(GameTooltip.shown and GameTooltip.text == fullName)
+    cell.scripts.OnLeave(cell)
+    assert(not GameTooltip.shown)
+    label.truncated = false
+    refresh()
+end
 keyButton.scripts.OnClick()
 assert(keyCategory[1] == Settings.KEYBINDINGS_CATEGORY_ID and keyCategory[2] == BINDING_HEADER_TINYUITRINKETS)
 bindings["CLICK TinyUITrinketTop:LeftButton"] = "SHIFT-Q"
@@ -344,6 +382,7 @@ combat = true
 fire("PLAYER_REGEN_DISABLED")
 local moveButton, handle = assert(findText("移动位置")), assert(findText("按住拖动"))
 assert(not events.scripts.OnUpdate and not checkbox.enabled and not keyButton.enabled and not moveButton.enabled)
+assert(keyButton.unavailableReason:find("脱战") and moveButton.unavailableReason:find("脱战"))
 top.scripts.OnMouseDown(top, "RightButton")
 assert(not events.scripts.OnUpdate)
 cooldownReads, cooldownWrites = 0, 0
@@ -516,17 +555,25 @@ do
     local lock = assert(findText("锁定位置")).parent
     local vertical = assert(findText("竖向排列")).parent
     local size
-    for _, control in ipairs(settings.children) do
-        if control.kind == "Slider" then size = control end
+    for _, control in ipairs(frames) do
+        if control.kind == "Slider" and control:IsVisible() then size = control end
     end
     assert(size.value == 38 and bar.width == 80 and bar.height == 38)
+    local preview
+    for _, frame in ipairs(frames) do
+        if frame.kind == "Texture" and frame.texture == 12345 and frame ~= top.icon then preview = frame end
+    end
+    assert(preview and preview.width == 38 and preview.anchor[4] == 69)
     size:SetValue(52)
     vertical.checked = true
     vertical.scripts.OnClick(vertical)
     assert(bar.width == 52 and bar.height == 108 and bottom.anchor[1] == "TOP" and bottom.anchor[5] == -56)
+    assert(preview.width == 52 and preview.anchor[4] == 90 and preview.anchor[5] == -54,
+        "the settings preview follows trinket size and orientation")
     lock.checked = true
     lock.scripts.OnClick(lock)
     assert(not moveButton.enabled and not findText("重置位置").enabled)
+    assert(moveButton.unavailableReason:find("锁定位置"))
     heldButton = "RightButton"
     top.scripts.OnMouseDown(top, heldButton)
     assert(not events.scripts.OnUpdate)
@@ -624,6 +671,8 @@ do
     bags[0], equipment[13], equipment[14] = { carrot }, upper, lower
 end
 
+mountTab.scripts.OnClick(mountTab)
+assert(not keyButton:IsVisible() and findText("恢复原装备"):IsVisible() and not findText("游泳时"):IsVisible())
 local mountCheckbox = assert(findText("上马换胡萝卜")).parent
 assert(mountCheckbox.kind == "CheckButton" and not mountCheckbox.checked)
 mountCheckbox.checked = true
@@ -635,7 +684,7 @@ ride(false)
 assert(equipment[13] == upper and equipment[14] == lower and bags[0][1] == carrot and not cursorItem)
 
 local function chooseSlot(current, next)
-    local button = assert(findText(current))
+    local button = assert(findText(current, "Button"))
     assert(button.kind == "Button" and button.enabled)
     button.scripts.OnClick(button)
     assert(menuOptions[current].selected() and not menuOptions[next].selected())
@@ -659,7 +708,7 @@ do
     ride(true)
     bags[0][2] = manual
     setCombat(true)
-    assert(not restore.enabled)
+    assert(not restore.enabled and restore.unavailableReason:find("脱战"))
     chooseTrinket(top, "Hourglass")
     ride(false)
     setCombat(false)
@@ -917,6 +966,8 @@ do
         flushTimers()
     end
 
+    postalTab.scripts.OnClick(postalTab)
+    assert(not keyButton:IsVisible() and not findText("恢复原装备"):IsVisible() and findText("游泳时"):IsVisible())
     local swimOption = assert(findText("游泳时")).parent
     local cheetahOption = assert(findText("猎豹守护")).parent
     local packOption = assert(findText("豹群守护")).parent
@@ -1032,6 +1083,49 @@ do
     bags[0], equipment[13] = { carrot, postal, manual }, upper
 
     setChecked(mountCheckbox, true)
+    do
+        local passive = { id = 90001, link = "|Hitem:90001|h[Compass]|h" }
+        inventoryTypes[passive.id] = "INVTYPE_TRINKET"
+        bags[0] = { carrot, postal, passive }
+        ride(true)
+        assert(equipment[13] == carrot)
+        chooseTrinket(top, "Compass")
+        flushTimers()
+        assert(equipment[13] == passive)
+        swimming = true
+        poll(3)
+        assert(equipment[13] == passive and equipment[14] == postal,
+            "swimming on the same ride must use the other passive slot after a manual replacement")
+        swimming = false
+        poll(6)
+        assert(equipment[13] == passive and equipment[14] == lower,
+            "leaving the water must restore only the buckle slot and keep the manual selection")
+        onUse[lower.id] = true
+        swimming = true
+        poll(3)
+        assert(equipment[13] == passive and equipment[14] == lower,
+            "skip the buckle when the only unprotected slot has an on-use item")
+        swimming = false
+        poll(6)
+        onUse[lower.id] = nil
+        ride(false)
+        assert(not trinkets.mountSwaps[character])
+        ride(true)
+        assert(equipment[13] == carrot and equipment[14] == lower)
+        ride(false)
+        assert(equipment[13] == passive, "the next ride must restore the item chosen manually")
+        ride(true)
+        chooseTrinket(top, "Compass")
+        flushTimers()
+        setCombat(true)
+        ride(false)
+        ride(true)
+        setCombat(false)
+        assert(equipment[13] == carrot, "a new ride in combat clears the previous ride's slot protection")
+        ride(false)
+        assert(equipment[13] == passive)
+        bags[0], equipment[13] = { carrot, postal, manual }, upper
+    end
     aura(cheetah)
     ride(true)
     assert(equipment[13] == carrot, "ordinary riding takes precedence over an aspect")
@@ -1096,9 +1190,14 @@ do
         end
         return false
     end
+    for _, control in ipairs(guestSettings.children) do
+        if control.kind == "Button" and control.text == "海加尔扣环" then control.scripts.OnClick(control) end
+    end
     assert(hasLabel(guestSettings, "游泳时") and not hasLabel(guestSettings, "猎豹守护")
         and not hasLabel(guestSettings, "豹群守护"), "non-hunters only see the swimming preference")
     assert(TinyUIDB.trinkets.postalSwim == false, "the saved disabled preference survives reload")
+    barTab.scripts.OnClick(barTab)
+    assert(keyButton:IsVisible() and not findText("恢复原装备"):IsVisible() and not findText("游泳时"):IsVisible())
     guestEvents.events = {}
     TinyUIDB.trinkets, page, playerClass = trinkets, savedPage, "HUNTER"
 end
