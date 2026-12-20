@@ -6,7 +6,7 @@ TinyUI 是《魔兽世界：无限》的游戏内设置中心，内置频道快�
 
 ## 源码与维护
 
-本仓库维护 3 个功能插件和 4 个独立简中补丁。开发时从下表找到对应实现，游戏内从同一行的入口验证。各模块的版本、依赖和加载顺序见目录里的同名 `.toc`。
+本仓库维护 3 个功能插件和 6 个独立简中补丁。开发时从下表找到对应实现，游戏内从同一行的入口验证。各模块的版本、依赖和加载顺序见目录里的同名 `.toc`。
 
 ### 功能插件
 
@@ -20,6 +20,8 @@ TinyUI 是《魔兽世界：无限》的游戏内设置中心，内置频道快�
 
 | 模块 | 游戏内入口 | 当前维护的实现 |
 | --- | --- | --- |
+| [ProcDoc_zhCN](ProcDoc_zhCN/) | `/procdoc`，或从 TinyUI 总览打开 ProcDoc | [界面和提示](ProcDoc_zhCN/Main.lua)、[命令反馈](ProcDoc_zhCN/Chat.lua)，适配 ProcDoc 4.22.0，已核对 4.22.2 的设置入口、向导和聊天前缀 |
+| [NytheraFonts_zhCN](NytheraFonts_zhCN/) | `/nfont`，或从 TinyUI 总览打开 NytheraFonts | [界面和提示](NytheraFonts_zhCN/Main.lua)、[命令反馈](NytheraFonts_zhCN/Chat.lua)，适配 NytheraFonts 1.1.3 |
 | [TipTac_zhCN](TipTac_zhCN/) | `/tip` 打开设置，`/tipzh` 查看补丁状态 | [设置与搜索汉化](TipTac_zhCN/Main.lua)、[中文词表](TipTac_zhCN/Translations.lua)、[手动应用样式与备份](TipTac_zhCN/StylePreset.lua) |
 | [ExperienceForever_zhCN](ExperienceForever_zhCN/) | `/ef` | [经验条、声望提示与设置汉化](ExperienceForever_zhCN/Main.lua)、[中文词表](ExperienceForever_zhCN/Translations.lua) |
 | [GoodRange_zhCN](GoodRange_zhCN/) | `/grange` 或 `/goodrange` | [标尺、字体和设置窗口](GoodRange_zhCN/Main.lua)、[命令反馈](GoodRange_zhCN/Chat.lua)、[中文词表](GoodRange_zhCN/Translations.lua) |

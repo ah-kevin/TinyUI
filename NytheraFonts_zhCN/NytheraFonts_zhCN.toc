@@ -1,0 +1,8 @@
+## Interface: 16001
+## Title: NytheraFonts 简体中文补丁
+## Notes: 汉化战斗飘字设置、预览、配置方案、小地图提示和常用命令反馈。
+## Version: 1.0.1
+## Dependencies: NytheraFonts
+Translations.lua
+Main.lua
+Chat.lua

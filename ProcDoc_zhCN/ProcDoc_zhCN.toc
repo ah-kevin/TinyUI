@@ -1,0 +1,8 @@
+## Interface: 16001
+## Title: ProcDoc 简体中文补丁
+## Notes: 汉化职业触发提醒设置、引导、小地图提示和常用指令反馈。
+## Version: 1.0.1
+## Dependencies: ProcDoc
+Translations.lua
+Main.lua
+Chat.lua
