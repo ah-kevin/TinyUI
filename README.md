@@ -45,6 +45,19 @@ TinyUI 是《魔兽世界：无限》的游戏内设置中心，内置简体中�
 
 向下滚动「插件总览」可查看两个补丁各自的版本与加载状态。两个补丁都只在简体中文客户端翻译显示文字。轮盘缩放、双击间隔和启用状态通过 EasyMarks 自己的命令保存到 `EasyMarksForeverDB`，距离显示使用 `GoodRangeDB`。
 
+## 攻击计时
+
+完全退出并重新启动游戏后，输入 `/shotwin` 或进入 `/tui` →「攻击计时」。无需安装独立版 Shot Window。如果已加载独立版，内置模块会让出计时和命令。要使用内置版，请在插件列表停用独立版并重载界面。
+
+- **射击时机**。猎人使用自动射击，法师、牧师、术士使用魔杖射击。先在游戏高级选项开启攻击计时，再在编辑模式显示远程计时条。进入停步区时站定，射出后再移动。默认前摇 0.50 秒，另计世界延迟，可调整前摇和额外提前量。移动会中断魔杖射击。
+- **计时样式**。默认只标记系统计时条，也可以点选 11 种独立样式。顶部演示正常射击、移动和延迟。取消「锁定位置」后拖动独立显示，或勾选「附着到原生条」让它跟随系统位置。
+- **战斗提醒**。可分别开启移动变色、延迟读数、大字、屏幕边缘及提示音。比如 `+0.42` 表示比计时结束晚约 0.42 秒射出。预览不会播放声音，开启提示音后点选音效可试听。
+- **外观与颜色**。暴雪原生、TinyUI 极简、深色可以随时切换。其他职业仅提供主手、副手和远程计时条外观，不启用射击提醒。
+
+设置按角色保存在 `TinyUIShotWindowDB`。关闭功能保留设置。「恢复默认」保留开关和拖动位置，位置可在「计时样式」单独重置。输入 `/shotwin debug` 查看当前状态。
+
+基于 jonlipin 的 [Shot Window 0.3.1](https://www.curseforge.com/wow/addons/shot-window/files/9225841)，保留[原作者版权与 MIT 许可](TinyUI/ShotWindow/LICENSE)。[计时逻辑](TinyUI/ShotWindow/Clock.lua)、[显示与预览](TinyUI/ShotWindow/Displays.lua)、[计时条外观](TinyUI/ShotWindow/Styles.lua)、[设置与命令](TinyUI/ShotWindow/Settings.lua)均随 TinyUI 加载。
+
 ## 频道快捷条
 
 在 TinyUI 左侧选择「频道快捷条」，或输入 `/qch`。左键选发言频道，右键编辑当前按钮，解锁后可以拖动整条位置。锁定后按住 Alt 仍可拖动。
@@ -66,6 +79,7 @@ TinyUI 是《魔兽世界：无限》的游戏内设置中心，内置简体中�
 | 命令 | 功能 |
 | --- | --- |
 | `/tui` | 打开或关闭设置中心，`/tinyui` 仍可用 |
+| `/shotwin`、`/shotwindow` | 打开内置攻击计时设置 |
 | `/qch` | 打开内置频道快捷条设置；`/qch showall` 恢复隐藏的按钮 |
 | `/tinyperf` | 打开「性能与时间」。单独安装 TinyPerf 时打开独立设置 |
 | `/tinyperf reset` | 恢复 TinyPerf 默认设置 |
@@ -87,6 +101,7 @@ lua tests/Sampling_test.lua
 cd ../TinyUI
 lua tests/Overview_test.lua
 lua tests/ChannelBar_test.lua
+lua tests/ShotWindow_test.lua
 ```
 
 猎人雄鹰计时的汉化测试直接加载已安装的 Summon Hawk Timer 0.2.3。以下命令从本仓库根目录运行。

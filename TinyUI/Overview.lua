@@ -21,6 +21,7 @@ local addons = {
     { name = "ShadowedUnitFrames", title = "Shadowed Unit Frames", detail = "玩家、目标和宠物框体", command = "SHADOWEDUF" },
     { name = "Grid2", title = "Grid2", detail = "小队与团队框体", command = "ACECONSOLE_GRID2" },
     { name = "Platynator", title = "Platynator", detail = "姓名板", command = "Platynator" },
+    { name = "TinyUI", slash = "/shotwin", title = "攻击计时", detail = "自动射击、魔杖停步提醒与计时条外观", page = "shotwindow" },
     { name = "Chattynator", title = "Chattynator", detail = "主聊天窗口、标签与外观", command = "Chattynator", activeOnly = true,
         openSettings = openChattynator },
     { name = "ChatForever", title = "ChatForever", detail = "密语窗口与角色资料", command = "CHATFOREVER", argument = "options", activeOnly = true },
