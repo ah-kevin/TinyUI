@@ -85,6 +85,8 @@ local categories = {
         { name = "TinyUI", title = "出发前清单", detail = "装备耐久、背包空格和弹药提醒", page = "departure" },
         { name = "QuestItemCleaner", slash = "/qi", title = "QuestItemCleaner", detail = "任务物品管理与清理",
             command = "QUESTITEMCLEANER", action = "打开面板", dialog = "QuestItemCleanerFrame", installedOnly = true },
+        { name = "PostaForever", slash = "/pf", title = "PostaForever", detail = "邮箱管理与邮件设置",
+            command = "POSTAFOREVER", argument = "options", installedOnly = true },
         { name = "Auctionator", slash = "/atr", title = "Auctionator", detail = "拍卖行、购物清单和价格提示", installedOnly = true,
             resolve = function() return categoryHandler(Auctionator and Auctionator.State and Auctionator.State.OptionsCategory) end },
         { name = "Baganator", slash = "/baganator", title = "Baganator", detail = "背包、银行和物品分类", command = "Baganator", installedOnly = true },

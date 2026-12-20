@@ -3,7 +3,7 @@
 ## Title-zhCN: TinyUI 设置中心
 ## Notes: Shot timing, chat channels, trinkets, Summon Hawk timers, Questie tooltips and addon settings.
 ## Notes-zhCN: 管理常用插件与小地图按钮，配置攻击计时、饰品换装、技能助手、出发提醒、聊天与性能显示。
-## Version: 0.14.0
+## Version: 0.15.0
 ## OptionalDeps: EasyMarksForever, Questie
 ## SavedVariables: TinyUIDB
 ## SavedVariablesPerCharacter: TinyUIHawkDB, TinyUIShotWindowDB
@@ -24,3 +24,5 @@ Departure.lua
 QuestieTooltip.lua
 EasyMarks.lua
 Minimap.lua
+MinimapButtons.lua
+MinimapSettings.lua

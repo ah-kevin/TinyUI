@@ -200,6 +200,7 @@ local commands = {
     {"QuestItemCleaner", "QuestItemCleaner", "QUESTITEMCLEANER", "", "打开面板"},
     {"Baganator", "Baganator", "Baganator", ""},
     {"BasicMinimap", "BasicMinimap", "BASICMINIMAP", ""},
+    {"PostaForever", "PostaForever", "POSTAFOREVER", "options"},
     {"BlizzMove", "BlizzMove", "ACECONSOLE_BLIZZMOVE", ""},
     {"Details", "Details!", "DETAILS", "options"},
     {"DungeonsForever", "无限副本手册", "DUNGEONSFOREVERSETTINGS", ""},

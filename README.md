@@ -29,7 +29,7 @@ TinyUI 是《魔兽世界：无限》的游戏内设置中心，内置频道快�
 
 ## 安装
 
-支持《魔兽世界：无限》客户端接口版本 `16001`，当前设置中心版本为 TinyUI 0.14.0。
+支持《魔兽世界：无限》客户端接口版本 `16001`，当前设置中心版本为 TinyUI 0.15.0。
 
 1. 下载源码或克隆仓库，把 `TinyUI` 和需要的配套插件目录放到游戏的 `_forever_/Interface/AddOns` 下。中文补丁分别与各自的原插件目录并排安装。
 2. 首次安装或从 0.12.0 及更早版本升级后完全退出并重新启动游戏，在角色选择界面的插件列表中启用 TinyUI、需要的原插件和相应补丁。
@@ -46,7 +46,14 @@ TinyUI 是《魔兽世界：无限》的游戏内设置中心，内置频道快�
 
 ## 小地图按钮
 
-在 `/tui` →「小地图按钮」中勾选「显示」或直接打开对应面板。支持 TinyUI、QuestItemCleaner、Experience Forever、Forever Bestiary (Pet Hunter)、DBM 和 Questie。隐藏图标不会停用插件。各插件沿用自己的存档，其中 Experience Forever 跟随当前共享或角色独立配置。隐藏 TinyUI 自身齿轮后仍可输入 `/tui`。
+在 `/tui` →「小地图按钮」查看当前角色的入口。点击「全部」「已显示」「已隐藏」筛选，再输入插件名、功能或命令查找，多个词用空格分隔。点击勾选框切换显隐。隐藏图标不会停用插件，隐藏 TinyUI 齿轮后仍可输入 `/tui`。
+
+- 打开页面会读取 LibDBIcon 已注册的按钮。页面打开期间，新注册的按钮自动加入，没有每帧扫描。新增插件若使用其他方式创建按钮，需要单独适配。原插件单独修改配置后可点「刷新列表」。
+- 标准按钮的开关写回注册时提供的配置，保存范围和重载行为取决于原插件。未提供可写配置的按钮只显示状态，能找到原生设置页时提供入口。列表不执行未知按钮的点击动作，不移动任务点或采集点。
+- 已适配 TinyUI、QuestItemCleaner、Experience Forever、Forever Bestiary、DBM、Questie、Good Range、TipTac、Lueur、ProcDoc、无限副本手册、GearInsight 无限版、Nythera Fonts、Dungeon Maps、OpenMap、Polestar、Grid2、Leatrix Plus 和 PostaForever。Grid2 需要 Grid2LDB。TipTac 和 Experience Forever 跟随当前配置，Good Range 的图标选择按角色保存。
+- Leatrix Plus 由原插件接管显隐，在 `/ltp` →「设置」勾选「显示小地图按钮」。PostaForever 登录时未创建按钮的情况下，请从「原插件设置」或 `/pf options` 打开「小地图按钮」，创建后即可在 TinyUI 切换。未启用或尚未加载的插件仅显示状态。
+
+[按钮适配及自动发现](TinyUI/MinimapButtons.lua)和[管理页](TinyUI/MinimapSettings.lua)与[齿轮和位置恢复](TinyUI/Minimap.lua)分开维护。
 
 QuestItemCleaner 1.4.14 会在读取存档前创建按钮。TinyUI 在插件就绪后恢复已保存的隐藏、尺寸和位置，适配方形与圆形小地图。仍可使用 `/qi` 打开原面板、`/qi minimap` 切换显隐。恢复逻辑仅针对这个版本，不会执行物品清理或写入删除记录。
 
